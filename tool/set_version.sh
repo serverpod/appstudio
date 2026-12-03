@@ -35,6 +35,12 @@ APPCAST_URL="${APPCAST_URL:-$(origin_base_url "$BUCKET")appcast/macos/appcast.xm
 # promoted into the appcast — the appcast alone under-reports in exactly that
 # window, and the number handed out here must clear those uploads too.
 DOWNLOADS_URL="${DOWNLOADS_URL:-$(origin_base_url "$BUCKET")downloads/macos.json}"
+# Linux releases carry this same counter (specs/linux_appimage.md, B4), and a
+# Linux upload can get ahead of macOS: a macOS job that failed after the Linux
+# one uploaded build N leaves N in the Linux feeds alone. Handing N out again
+# would make Release skip Linux for the new commit, its sidecar being there.
+LINUX_APPCAST_URL="${LINUX_APPCAST_URL:-$(origin_base_url "$BUCKET")appcast/linux/appcast.xml}"
+LINUX_DOWNLOADS_URL="${LINUX_DOWNLOADS_URL:-$(origin_base_url "$BUCKET")downloads/linux.json}"
 
 if [[ $# -ne 1 ]]; then
   sed -n '11,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -73,6 +79,8 @@ fi
 # upload still waiting for promotion would otherwise hand out a build number
 # Sparkle has already seen (or is about to see).
 PUBLISHED_MAX="$(release_max_build "$APPCAST_URL" "$DOWNLOADS_URL")"
+LINUX_MAX="$(release_max_build "$LINUX_APPCAST_URL" "$LINUX_DOWNLOADS_URL")"
+[[ "$LINUX_MAX" -gt "$PUBLISHED_MAX" ]] && PUBLISHED_MAX="$LINUX_MAX"
 NEW_BUILD="$CUR_BUILD"
 [[ "$PUBLISHED_MAX" -gt "$NEW_BUILD" ]] && NEW_BUILD="$PUBLISHED_MAX"
 NEW_BUILD="$((NEW_BUILD + 1))"

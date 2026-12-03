@@ -9,7 +9,8 @@
 # have moved on by the time that build has been tried and promoted. So the
 # commit is the oldest one whose pubspec.yaml diff adds `version: X.Y.Z+N`.
 #
-# Annotated, naming the build numbers on both platforms. Never moved: an
+# Annotated, naming the build number of each platform (Linux's is pubspec's
+# +N, the macOS one, and is named once linux/release.json has a feed). Never moved: an
 # existing v<version> on the same commit is left as it is, and one on another
 # commit (a `make set_version V=build` rebuild of a version already tagged) is
 # reported and left alone too — a tag someone may have fetched should not
@@ -29,6 +30,7 @@ DRY_RUN=0
 
 read -r VERSION MACOS_BUILD <<<"$(read_pubspec_version pubspec.yaml)"
 WINDOWS_BUILD="$(python3 -c 'import json; print(int(json.load(open("windows/release.json")).get("build", 0)))')"
+LINUX_CONFIGURED="$(python3 -c 'import json; c = json.load(open("linux/release.json")); print(int(bool(c.get("appcastUrl")) and bool(c.get("eddsaPublicKey"))))')"
 TAG="v$VERSION"
 
 # git log -G takes a regex: the dots and the plus of "0.3.0+23" are literal.
@@ -53,6 +55,11 @@ MESSAGE="App Studio $VERSION
 
 macOS build $MACOS_BUILD
 Windows build $WINDOWS_BUILD"
+LINUX_LINE=""
+if [[ "$LINUX_CONFIGURED" == 1 ]]; then
+  MESSAGE+=$'\n'"Linux build $MACOS_BUILD"
+  LINUX_LINE=" -m 'Linux build $MACOS_BUILD'"
+fi
 
 if [[ "$DRY_RUN" == 1 ]]; then
   echo "    dry run: would create and push $TAG"
@@ -75,7 +82,7 @@ if ! out="$(git push origin "refs/tags/$TAG" 2>&1)"; then
   echo "$out"
   if [[ "$out" == *"without \`workflows\` permission"* ]]; then
     short="$(git rev-parse --short "$COMMIT")"
-    cmd="git tag -a $TAG -m 'App Studio $VERSION' -m 'macOS build $MACOS_BUILD' -m 'Windows build $WINDOWS_BUILD' $short && git push origin $TAG"
+    cmd="git tag -a $TAG -m 'App Studio $VERSION' -m 'macOS build $MACOS_BUILD' -m 'Windows build $WINDOWS_BUILD'$LINUX_LINE $short && git push origin $TAG"
     echo "::warning title=Push $TAG by hand::GitHub does not let a workflow tag $short, because its workflow files differ from main's. The release is live. From a checkout: $cmd"
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
       {

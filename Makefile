@@ -209,9 +209,11 @@ promote:
 # ---------------------------------------------------------------------------
 # Linux
 #
-# Builds on the machine it runs on and uploads nothing: hosting, the update
-# feed and the release pipeline are Serverpod's. CEF downloads during the first CMake
-# configure, so there is no deps step. FLUTTER, SKIP_BUILD, APPIMAGETOOL,
+# Builds on the machine it runs on and uploads nothing. Releases are built and
+# uploaded by .github/workflows/release.yml (tool/linux/publish_release.sh)
+# and promoted by promote.yml (tool/linux/promote_release.sh); see
+# specs/release_ci.md. CEF downloads during the first CMake configure, so
+# there is no deps step. FLUTTER, SKIP_BUILD, APPIMAGETOOL,
 # APPIMAGE_UPDATE_INFO and APPIMAGE_FILE_URL are read from the environment;
 # see the script.
 # ---------------------------------------------------------------------------

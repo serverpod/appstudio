@@ -23,9 +23,13 @@
 #   error   not uploaded, but the number is taken. Shipping it would repeat
 #           a build number — unfixable — so the workflow stops and says why.
 #
-# Windows is also skipped while windows/release.json has no appcastUrl or
-# eddsaPublicKey: a build without them never checks for updates, so whoever
-# installs it is stranded on it.
+# Windows and Linux are also skipped while windows/release.json or
+# linux/release.json has no appcastUrl or eddsaPublicKey: a build without them
+# never checks for updates, so whoever installs it is stranded on it.
+#
+# Linux has no build counter of its own: it is pubspec.yaml's +N, the macOS
+# one (specs/linux_appimage.md, B4), checked against the Linux appcast and
+# downloads/linux.json.
 #
 # promote, per platform:
 #   promote the uploaded build is newer than everything in the appcast
@@ -48,6 +52,10 @@ case "$MODE" in
 esac
 
 BUCKET="${BUCKET:-serverpod-appstudio-toolchain}"
+# PUBSPEC and LINUX_RELEASE_JSON are overridable for the tests, which pair
+# them with an ORIGIN_BASE_URL of their own; a release never sets them.
+PUBSPEC="${PUBSPEC:-$ROOT_DIR/pubspec.yaml}"
+LINUX_RELEASE_JSON="${LINUX_RELEASE_JSON:-$ROOT_DIR/linux/release.json}"
 ORIGIN="${ORIGIN_BASE_URL:-$(origin_base_url "$BUCKET")}"
 PUBLIC="$(public_base_url "$BUCKET")"
 # Release Macs are Apple silicon, and so is the runner that builds in CI
@@ -110,7 +118,7 @@ plan() {
   echo "$p: $status — $reason" >&2
 }
 
-read -r VERSION MACOS_BUILD <<<"$(read_pubspec_version "$ROOT_DIR/pubspec.yaml")"
+read -r VERSION MACOS_BUILD <<<"$(read_pubspec_version "$PUBSPEC")"
 plan macos "$VERSION" "$MACOS_BUILD" \
   "releases/macos/$VERSION/b$MACOS_BUILD/AppStudio-$VERSION-$MACOS_ARCH.zip" \
   appcast/macos/appcast.xml downloads/macos.json
@@ -132,4 +140,23 @@ else
   plan windows "$VERSION" "$WINDOWS_BUILD" \
     "releases/windows/$VERSION/b$WINDOWS_BUILD/AppStudio-$VERSION-x64-setup.exe" \
     appcast/windows/appcast.xml downloads/windows.json
+fi
+
+# linux/release.json: no counter, only the feed URL and public key a release
+# build compiles in. The build number is pubspec's.
+LINUX_CONFIGURED="$(python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+print(int(bool(c.get("appcastUrl")) and bool(c.get("eddsaPublicKey"))))
+' "$LINUX_RELEASE_JSON")"
+if [[ "$LINUX_CONFIGURED" != 1 ]]; then
+  out linux_version "$VERSION"
+  out linux_build "$MACOS_BUILD"
+  out linux skip
+  out linux_reason "linux/release.json has no appcastUrl or eddsaPublicKey, so the build could never update"
+  echo "linux: skip — linux/release.json has no appcastUrl or eddsaPublicKey" >&2
+else
+  plan linux "$VERSION" "$MACOS_BUILD" \
+    "releases/linux/$VERSION/b$MACOS_BUILD/AppStudio-$VERSION-x86_64.AppImage" \
+    appcast/linux/appcast.xml downloads/linux.json
 fi

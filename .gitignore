@@ -52,6 +52,12 @@ app.*.map.json
 # Release / distribution artifacts
 /dist/
 
+# Update signing keys and local test feeds never belong in git: a private key
+# here is one `git add -A` from public, and a test feed or test public key
+# committed would ship in a release (specs/release_ci.md).
+*.pem
+/appcast*.xml
+
 # --- macOS / Xcode / CocoaPods ---
 /macos/Flutter/ephemeral/
 /macos/Pods/

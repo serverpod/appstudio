@@ -6,6 +6,10 @@
 #   latest   the newest build in the Sparkle appcast — what auto-update serves
 #   preview  the newest uploaded build, which may not be in the appcast yet
 #
+# --platform=linux publishes downloads/linux.json the same way, from the Linux
+# appcast and the AppImage pubspec.yaml names (Linux shares pubspec's build
+# counter). tool/linux/publish_release.sh and promote_release.sh run it.
+#
 # When nothing is waiting for promotion the two entries are identical. The file
 # is derived entirely from published state — the live appcast plus the object
 # for the build pubspec.yaml names — so it is safe to re-run at any time.
@@ -17,7 +21,7 @@
 # visible on the download page within a minute.
 #
 # Usage:
-#   tool/publish_downloads.sh [--dry-run] [--bucket=NAME]
+#   tool/publish_downloads.sh [--dry-run] [--bucket=NAME] [--platform=macos|linux]
 #                             [--impersonate-service-account=SA]
 set -euo pipefail
 
@@ -25,8 +29,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tool/lib/pubspec_version.sh
 source "$ROOT_DIR/tool/lib/pubspec_version.sh"
 BUCKET="${BUCKET:-serverpod-appstudio-toolchain}"
-APPCAST_PATH="appcast/macos/appcast.xml"
-DOWNLOADS_PATH="downloads/macos.json"
+PLATFORM=macos
 DRY_RUN=0
 IMPERSONATE=""
 
@@ -34,6 +37,7 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --bucket=*) BUCKET="${arg#*=}" ;;
+    --platform=*) PLATFORM="${arg#*=}" ;;
     --impersonate-service-account=*) IMPERSONATE="${arg#*=}" ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
@@ -43,10 +47,24 @@ done
 source "$ROOT_DIR/tool/lib/bucket_urls.sh"
 # The links in the file are user-facing, so they carry the CDN host. Every read
 # this script does to BUILD the file asks what is in the bucket, and reads the
-# origin. See tool/lib/bucket_urls.sh.
-ORIGIN_BASE_URL="$(origin_base_url "$BUCKET")"
+# origin. See tool/lib/bucket_urls.sh. ORIGIN_BASE_URL in the environment
+# stands in for the bucket in the tests; a release never sets it.
+ORIGIN_BASE_URL="${ORIGIN_BASE_URL:-$(origin_base_url "$BUCKET")}"
 PUBLIC_BASE_URL="$(public_base_url "$BUCKET")"
-ARCH="$(uname -m)"
+
+case "$PLATFORM" in
+  macos)
+    APPCAST_PATH="appcast/macos/appcast.xml"
+    DOWNLOADS_PATH="downloads/macos.json"
+    UPLOAD_HINT="Run 'make publish' first."
+    ;;
+  linux)
+    APPCAST_PATH="appcast/linux/appcast.xml"
+    DOWNLOADS_PATH="downloads/linux.json"
+    UPLOAD_HINT="Run tool/linux/publish_release.sh first."
+    ;;
+  *) echo "Unknown platform: $PLATFORM (macos or linux)" >&2; exit 1 ;;
+esac
 
 gcloud_storage() {
   if [[ -n "$IMPERSONATE" ]]; then
@@ -74,7 +92,11 @@ sha_for() {
 # entries collapse into one below.
 # ---------------------------------------------------------------------------
 read -r APP_VERSION BUILD_NUMBER <<<"$(read_pubspec_version "$ROOT_DIR/pubspec.yaml")"
-OBJECT_PATH="releases/macos/$APP_VERSION/b$BUILD_NUMBER/AppStudio-$APP_VERSION-$ARCH.zip"
+if [[ "$PLATFORM" == linux ]]; then
+  OBJECT_PATH="releases/linux/$APP_VERSION/b$BUILD_NUMBER/AppStudio-$APP_VERSION-x86_64.AppImage"
+else
+  OBJECT_PATH="releases/macos/$APP_VERSION/b$BUILD_NUMBER/AppStudio-$APP_VERSION-$(uname -m).zip"
+fi
 
 # ---------------------------------------------------------------------------
 # latest: the highest-build item in the live appcast. Old items carry origin
@@ -123,7 +145,7 @@ if [[ "$BUILD_NUMBER" -gt "$LATEST_BUILD" ]]; then
   if ! curl -fsI "$ORIGIN_BASE_URL$OBJECT_PATH" >/dev/null 2>&1; then
     echo "error: pubspec names build $BUILD_NUMBER but nothing is uploaded at" >&2
     echo "  $ORIGIN_BASE_URL$OBJECT_PATH" >&2
-    echo "Run 'make publish' first." >&2
+    echo "$UPLOAD_HINT" >&2
     exit 1
   fi
   PREVIEW_VERSION="$APP_VERSION" PREVIEW_BUILD="$BUILD_NUMBER"
@@ -174,7 +196,7 @@ with open(sys.argv[1], "w") as f:
 PY
 
 echo
-echo "==> downloads/macos.json"
+echo "==> $DOWNLOADS_PATH"
 sed 's/^/    /' "$OUT"
 
 if [[ "$DRY_RUN" == "1" ]]; then

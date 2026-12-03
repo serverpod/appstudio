@@ -3,8 +3,9 @@
 # Runs after CI passes on a push to main. When the commit names a build that
 # is not in the bucket yet (`make set_version` was run and committed, or
 # windows/release.json's build was bumped), it uploads that build exactly as
-# `make publish` and tool/windows/publish_release.ps1 do: an immutable object
-# under releases/, and the "preview" entry of downloads/<os>.json. The appcast
+# `make publish`, tool/windows/publish_release.ps1 and
+# tool/linux/publish_release.sh do: an immutable object under releases/, and
+# the "preview" entry of downloads/<os>.json. The appcast
 # is never touched, so no installed copy is offered the build. Test it from
 # the URL in the run summary on a clean machine, then run the Promote
 # workflow (promote.yml), which is the half that reaches users.
@@ -15,7 +16,8 @@
 #
 # macOS is built, signed and notarized here, as `make build` does locally. The
 # Windows installer is the one the CI run for the same commit already built
-# (ci.yml, `windows installer`), unsigned for now.
+# (ci.yml, `windows installer`), unsigned for now. The Linux AppImage is
+# built here with `make appimage`, on the oldest Ubuntu it supports.
 #
 # One-time setup — secrets, environments, Google Cloud: see the release
 # specs/release_ci.md.
@@ -83,6 +85,11 @@ jobs:
       windows_build: ${{ steps.plan.outputs.windows_build }}
       windows_url: ${{ steps.plan.outputs.windows_url }}
       windows_reason: ${{ steps.plan.outputs.windows_reason }}
+      linux: ${{ steps.plan.outputs.linux }}
+      linux_version: ${{ steps.plan.outputs.linux_version }}
+      linux_build: ${{ steps.plan.outputs.linux_build }}
+      linux_url: ${{ steps.plan.outputs.linux_url }}
+      linux_reason: ${{ steps.plan.outputs.linux_reason }}
     steps:
       - name: The commit and its CI run
         id: ci
@@ -96,6 +103,9 @@ jobs:
           # "cancelled" by running out its time — what the removed socket
           # canary did on every run.
           REQUIRED: macos-latest|windows-latest|windows installer
+          # Linux also needs its own test job; macOS and Windows do not wait
+          # on it.
+          REQUIRED_LINUX: ubuntu-24.04
         run: |
           if [[ "$EVENT" == workflow_run ]]; then
             sha="$RUN_SHA" run="$RUN_ID"
@@ -123,6 +133,12 @@ jobs:
           for job in "${required[@]}"; do
             grep -qxF "$job"$'\t'success <<<"$jobs" || missing+="${missing:+, }$job"
           done
+          linux_missing=""
+          IFS='|' read -ra required_linux <<<"$REQUIRED_LINUX"
+          for job in "${required_linux[@]}"; do
+            grep -qxF "$job"$'\t'success <<<"$jobs" || linux_missing+="${linux_missing:+, }$job"
+          done
+          echo "linux_missing=$linux_missing" >>"$GITHUB_OUTPUT"
           if [[ -z "$missing" ]]; then
             echo "ok=true" >>"$GITHUB_OUTPUT"
           elif [[ "$EVENT" == workflow_run ]]; then
@@ -142,6 +158,7 @@ jobs:
         id: plan
         env:
           CI_OK: ${{ steps.ci.outputs.ok }}
+          LINUX_MISSING: ${{ steps.ci.outputs.linux_missing }}
           TEST_MACOS: ${{ inputs.test_macos_build || false }}
         run: |
           if [[ "$CI_OK" != true ]]; then
@@ -150,16 +167,27 @@ jobs:
               echo "macos_reason=CI did not pass on this commit"
               echo "windows=skip"
               echo "windows_reason=CI did not pass on this commit"
+              echo "linux=skip"
+              echo "linux_reason=CI did not pass on this commit"
             } | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
           ./tool/release_plan.sh upload | tee -a "$GITHUB_OUTPUT"
+          # A later key=value line wins in $GITHUB_OUTPUT.
+          if [[ -n "$LINUX_MISSING" ]]; then
+            {
+              echo "linux=skip"
+              echo "linux_reason=CI did not pass on this commit: $LINUX_MISSING"
+            } | tee -a "$GITHUB_OUTPUT"
+          fi
           if [[ "$TEST_MACOS" == true ]]; then
             {
               echo "macos=test"
               echo "macos_reason=test build: signed and notarized, not uploaded"
               echo "windows=skip"
               echo "windows_reason=test build of macOS only"
+              echo "linux=skip"
+              echo "linux_reason=test build of macOS only"
             } | tee -a "$GITHUB_OUTPUT"
           fi
 
@@ -169,6 +197,8 @@ jobs:
           MR: ${{ steps.plan.outputs.macos_reason }}
           W: ${{ steps.plan.outputs.windows }}
           WR: ${{ steps.plan.outputs.windows_reason }}
+          L: ${{ steps.plan.outputs.linux }}
+          LR: ${{ steps.plan.outputs.linux_reason }}
           SHA: ${{ steps.ci.outputs.sha }}
         run: |
           {
@@ -178,6 +208,7 @@ jobs:
             echo "|---|---|---|"
             echo "| macOS | $M | $MR |"
             echo "| Windows | $W | $WR |"
+            echo "| Linux | $L | $LR |"
           } >>"$GITHUB_STEP_SUMMARY"
 
   macos:
@@ -380,6 +411,85 @@ jobs:
             echo
             echo "Not in the appcast: no installed copy is offered it yet. Unsigned."
             echo "Test it on a clean PC: <$URL>"
+            echo
+            echo "Then run the **Promote** workflow to make it the live update."
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  linux:
+    name: linux (build the AppImage, upload)
+    needs: plan
+    if: needs.plan.outputs.linux != 'skip'
+    # The oldest Ubuntu the AppImage supports (glibc 2.38, specs/linux_appimage.md
+    # C1). A newer image can raise the glibc the bundle needs, and then
+    # build_appimage.sh stops at its glibc check rather than ship a build
+    # that no longer starts where the download page says it does.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release-upload
+    permissions:
+      contents: read
+      id-token: write  # Workload Identity Federation into Google Cloud
+    steps:
+      - name: Stop on a build number that is taken
+        if: needs.plan.outputs.linux == 'error'
+        env:
+          REASON: ${{ needs.plan.outputs.linux_reason }}
+        run: |
+          echo "::error title=Linux not uploaded::$REASON. Run 'make set_version V=…' and commit pubspec.yaml and windows/release.json."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      # Flutter's Linux desktop toolchain, and what build_appimage.sh needs
+      # besides (curl, python3, readelf and strip).
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libstdc++-12-dev curl python3 binutils
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      # CEF is downloaded by the first CMake configure, and appimagetool and
+      # its runtime are fetched pinned and sha256-checked by the script. None
+      # of it is cached: these are the bytes we ship, as on macOS.
+      - name: Build the AppImage
+        run: |
+          flutter pub get
+          make appimage
+
+      - name: Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_UPLOAD_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Every gate runs again here: the build number against the live Linux
+      # appcast, the AppImage's own version against pubspec, a feed and a key
+      # in linux/release.json.
+      - name: Upload (preview only, the appcast is untouched)
+        run: ./tool/linux/publish_release.sh --bucket="$BUCKET"
+
+      - name: Summary
+        env:
+          V: ${{ needs.plan.outputs.linux_version }}
+          B: ${{ needs.plan.outputs.linux_build }}
+          URL: ${{ needs.plan.outputs.linux_url }}
+        run: |
+          {
+            echo "### Linux $V (build $B) uploaded"
+            echo
+            echo "Not in the appcast: no installed copy is offered it yet."
+            echo "Test it on a clean Ubuntu 24.04 or newer: <$URL>"
             echo
             echo "Then run the **Promote** workflow to make it the live update."
           } >>"$GITHUB_STEP_SUMMARY"

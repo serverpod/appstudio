@@ -385,7 +385,10 @@ macOS and Windows CI green.
 ### Serverpod's side
 
 - CI (a Linux job, if wanted), the release pipeline, and the update feed's
-  hosting and signing key, using the build scripts from PR 4.
+  hosting and signing key, using the build scripts from PR 4. CI runs the
+  suite on `ubuntu-24.04`, and the release workflows build, upload and
+  promote the AppImage (`specs/release_ci.md`); the key and
+  `linux/release.json` are still to be set.
 
 ---
 
@@ -469,4 +472,4 @@ After Tuesday:
 - [x] AppImage: Add to Applications and in-app updates
 - [ ] `.deb` and `.rpm`, only if asked
 - [ ] PR 5: Polish ("Open in…" editors, notifications, uninstall)
-- [ ] Build scripts handed over for Serverpod's CI and release pipeline
+- [x] Build scripts handed over for Serverpod's CI and release pipeline

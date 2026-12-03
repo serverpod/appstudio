@@ -28,7 +28,9 @@ Studio.
 **B is built and tested against a local feed.** Where builds are hosted,
 the feed's URL and the signing key are Serverpod's to decide: until
 `linux/release.json` names a feed and a key, a release build reports updates
-as unavailable, as a build without them does on Windows. The AppImage still
+as unavailable, as a build without them does on Windows. The release
+workflows build, upload and promote the AppImage once it does
+(`specs/release_ci.md`, step 5 of the one-time setup). The AppImage still
 carries no `.zsync` update information for Gear Lever; that is a separate
 choice for the same people (`specs/linux_port.md` 4.5).
 
@@ -428,6 +430,9 @@ the AppImage carries update information.
 - `tool/linux/appcast.sh`: signs an AppImage and adds it to a feed, newest
   first, refusing a build number the feed already has or has passed, and
   checking the signature against the key in `linux/release.json`.
+- `tool/linux/publish_release.sh` and `tool/linux/promote_release.sh`: the
+  two halves of a release, run by `.github/workflows/release.yml` and
+  `promote.yml` (`specs/release_ci.md`).
 
 ---
 

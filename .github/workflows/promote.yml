@@ -8,16 +8,18 @@
 #   2. The plan job says what each platform would promote and links the
 #      builds; read it before approving.
 #   3. The promote jobs wait on the `production` environment's required
-#      reviewers. Approve, and they run tool/publish_appcast.sh (macOS) and
-#      tool/windows/promote_release.ps1 (Windows), with their signing keys
-#      from that environment's secrets.
+#      reviewers. Approve, and they run tool/publish_appcast.sh (macOS),
+#      tool/windows/promote_release.ps1 (Windows) and
+#      tool/linux/promote_release.sh (Linux), with their signing keys from
+#      that environment's secrets.
 #   4. Once they have succeeded, the release is tagged v<version> on GitHub
 #      (tool/tag_release.sh), on the commit that set the version.
 #
 # What is promoted is what the chosen commit names (pubspec.yaml's version and
-# build, windows/release.json's build), and it must already be uploaded by the
-# Release workflow. A platform whose build is already in its appcast is
-# skipped, so promoting both after only one changed is safe.
+# build, which Linux shares, and windows/release.json's build), and it must
+# already be uploaded by the Release workflow. A platform whose build is
+# already in its appcast is skipped, so promoting all after only one changed
+# is safe.
 #
 # One-time setup — secrets, environments, Google Cloud: see the release
 # specs/release_ci.md.
@@ -34,8 +36,8 @@ on:
         description: Platforms to promote
         required: true
         type: choice
-        default: both
-        options: [both, macos, windows]
+        default: all
+        options: [all, macos, windows, linux]
 
 concurrency:
   group: release
@@ -58,6 +60,7 @@ jobs:
     outputs:
       macos: ${{ steps.pick.outputs.macos }}
       windows: ${{ steps.pick.outputs.windows }}
+      linux: ${{ steps.pick.outputs.linux }}
     steps:
       - name: From main only
         run: |
@@ -93,17 +96,22 @@ jobs:
           MR: ${{ steps.plan.outputs.macos_reason }}
           W: ${{ steps.plan.outputs.windows }}
           WR: ${{ steps.plan.outputs.windows_reason }}
+          L: ${{ steps.plan.outputs.linux }}
+          LR: ${{ steps.plan.outputs.linux_reason }}
         run: |
-          [[ "$WANT" == both || "$WANT" == macos ]] || M=skip
-          [[ "$WANT" == both || "$WANT" == windows ]] || W=skip
+          [[ "$WANT" == all || "$WANT" == macos ]] || M=skip
+          [[ "$WANT" == all || "$WANT" == windows ]] || W=skip
+          [[ "$WANT" == all || "$WANT" == linux ]] || L=skip
           failed=0
           [[ "$M" == error ]] && { echo "::error title=macOS cannot be promoted::$MR"; failed=1; }
           [[ "$W" == error ]] && { echo "::error title=Windows cannot be promoted::$WR"; failed=1; }
-          if [[ "$M" == skip && "$W" == skip && "$failed" == 0 ]]; then
-            echo "::notice title=Nothing to promote::macOS: $MR. Windows: $WR."
+          [[ "$L" == error ]] && { echo "::error title=Linux cannot be promoted::$LR"; failed=1; }
+          if [[ "$M" == skip && "$W" == skip && "$L" == skip && "$failed" == 0 ]]; then
+            echo "::notice title=Nothing to promote::macOS: $MR. Windows: $WR. Linux: $LR."
           fi
           echo "macos=$M" >>"$GITHUB_OUTPUT"
           echo "windows=$W" >>"$GITHUB_OUTPUT"
+          echo "linux=$L" >>"$GITHUB_OUTPUT"
           exit "$failed"
 
       - name: Summary
@@ -119,6 +127,10 @@ jobs:
           WB: ${{ steps.plan.outputs.windows_build }}
           WU: ${{ steps.plan.outputs.windows_url }}
           WR: ${{ steps.plan.outputs.windows_reason }}
+          L: ${{ steps.plan.outputs.linux }}
+          LB: ${{ steps.plan.outputs.linux_build }}
+          LU: ${{ steps.plan.outputs.linux_url }}
+          LR: ${{ steps.plan.outputs.linux_reason }}
         run: |
           {
             echo "### Promote $MV ($WANT) from \`${GITHUB_SHA:0:7}\`"
@@ -129,6 +141,7 @@ jobs:
             echo "|---|---|---|---|---|"
             echo "| macOS | $MB | $M | $MR | ${MU:+<$MU>} |"
             echo "| Windows | $WB | $W | $WR | ${WU:+<$WU>} |"
+            echo "| Linux | $LB | $L | $LR | ${LU:+<$LU>} |"
           } >>"$GITHUB_STEP_SUMMARY"
 
   macos:
@@ -225,17 +238,54 @@ jobs:
             Remove-Item $key -Force -ErrorAction SilentlyContinue
           }
 
+  linux:
+    name: linux (appcast)
+    needs: plan
+    if: needs.plan.outputs.linux == 'promote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Same handling as the other keys: outside the checkout (the script
+      # refuses one inside it), readable only by this user, gone at the end
+      # of the step. The script checks it against eddsaPublicKey in
+      # linux/release.json before signing, and appcast.sh verifies the
+      # signature it made against that key.
+      - name: Promote into the appcast
+        env:
+          LINUX_KEY: ${{ secrets.LINUX_ED25519_PRIVATE_KEY }}
+        run: |
+          [[ -n "$LINUX_KEY" ]] || { echo "::error::secret LINUX_ED25519_PRIVATE_KEY is not set"; exit 1; }
+          key="$RUNNER_TEMP/linux_ed25519.pem"
+          (umask 077; printf '%s\n' "$LINUX_KEY" >"$key")
+          trap 'rm -f "$key"' EXIT
+          ./tool/linux/promote_release.sh --key="$key" --bucket="$BUCKET"
+
   # The release is live: tag it. On the commit that set the version, which is
   # the one Release built, not on the head of main (tool/tag_release.sh). Runs
-  # when neither appcast job failed, including when the plan found both
+  # when no appcast job failed, including when the plan found them all
   # already promoted, so a re-run can still add a tag that is missing.
   tag:
     name: tag
-    needs: [plan, macos, windows]
+    needs: [plan, macos, windows, linux]
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
       !contains(fromJSON('["failure", "cancelled"]'), needs.macos.result) &&
-      !contains(fromJSON('["failure", "cancelled"]'), needs.windows.result)
+      !contains(fromJSON('["failure", "cancelled"]'), needs.windows.result) &&
+      !contains(fromJSON('["failure", "cancelled"]'), needs.linux.result)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

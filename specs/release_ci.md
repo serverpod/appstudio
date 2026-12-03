@@ -5,7 +5,7 @@ Mac, with the same scripts and the same gates.
 
 | Workflow | Runs | Does | Reaches users |
 |---|---|---|---|
-| `release.yml` | after CI passes on a push to `main`, or by hand | builds, signs and notarizes macOS; takes the Windows installer CI built; uploads both, preview only | no |
+| `release.yml` | after CI passes on a push to `main`, or by hand | builds, signs and notarizes macOS; takes the Windows installer CI built; builds the Linux AppImage; uploads all three, preview only | no |
 | `promote.yml` | by hand only, after a reviewer approves | adds the uploaded builds to the appcasts | yes |
 
 ## When something is uploaded
@@ -17,6 +17,10 @@ Mac, with the same scripts and the same gates.
   `releases/macos/X.Y.Z/bN/AppStudio-X.Y.Z-arm64.zip`.
 - Windows: the same `X.Y.Z` plus `windows/release.json`'s `build`, object
   `releases/windows/X.Y.Z/bN/AppStudio-X.Y.Z-x64-setup.exe`.
+- Linux: the same `X.Y.Z+N` as macOS (Linux has no counter of its own,
+  `specs/linux_appimage.md` B4), object
+  `releases/linux/X.Y.Z/bN/AppStudio-X.Y.Z-x86_64.AppImage`, checked against
+  the Linux appcast and `downloads/linux.json`.
 
 If the object's `.sha256` sidecar is already in the bucket, that platform is
 skipped. This is the case for most pushes, and the run takes seconds. If it is
@@ -36,30 +40,34 @@ This is the recommended answer to "upload when the version changes, or what?":
 - **Only commits that passed CI are released.** The workflow is chained to CI
   (`workflow_run`), and the Windows installer is the very artifact CI built
   and tested alongside. "Passed" means the `macos-latest`, `windows-latest`
-  and `windows installer` jobs succeeded. Release checks those jobs by name,
-  so a job added to CI later that is allowed to fail cannot block a
-  release.
+  and `windows installer` jobs succeeded; Linux also needs `ubuntu-24.04`,
+  and only Linux waits on it. Release checks those jobs by name, so a job
+  added to CI later that is allowed to fail cannot block a release.
 
 So a release is:
 
 ```bash
-make set_version V=1.2.3          # both build counters, from the live bucket
+make set_version V=1.2.3          # both build counters (Linux shares pubspec's), from the live bucket
 git commit -am "chore: Release 1.2.3." && git push
 ```
 
 `make set_version` writes `pubspec.yaml` (macOS counter) and
 `windows/release.json` (Windows counter). Each new number clears that
-platform's appcast and download manifest, so neither can repeat.
+platform's appcast and download manifest, so neither can repeat. Linux
+carries pubspec's number, so the pubspec number clears the Linux appcast and
+`downloads/linux.json` as well: a Linux upload can get ahead of macOS when
+the macOS job fails after it, and a number handed out again would make
+Release skip Linux for the new commit.
 
 Watch **Actions → Release**. Its summary shows the direct download URL of each
-upload. Install those builds on a clean Mac and a clean PC. When they check
-out, run **Actions → Promote → Run workflow** on `main`, type `1.2.3`, and
-approve the `production` deployment.
+upload. Install those builds on a clean Mac, a clean PC and a clean Ubuntu
+24.04 or newer. When they check out, run **Actions → Promote → Run
+workflow** on `main`, type `1.2.3`, and approve the `production` deployment.
 
 **Windows is skipped until `windows/release.json` has `appcastUrl` and
-`eddsaPublicKey`.** That is today's state. A build without them never checks
-for updates, so anyone who installed it would stay on it. Step 4 below sets
-them.
+`eddsaPublicKey`, and Linux until `linux/release.json` has them.** That is
+today's state. A build without them never checks for updates, so anyone who
+installed it would stay on it. Steps 4 and 5 below set them.
 
 **Testing the signing setup without a release:** run **Actions → Release →
 Run workflow** with *test_macos_build* ticked. It builds, signs and notarizes
@@ -74,8 +82,9 @@ uploaded and newer than its appcast; a platform already promoted is skipped.
 The plan job ends before anyone is asked to approve if a platform you asked
 for cannot be promoted.
 
-The `macos` and `windows` jobs then wait for a `production` reviewer. Once
-approved, they run:
+Platforms is `all` by default, or one of `macos`, `windows`, `linux`. The
+`macos`, `windows` and `linux` jobs then wait for a `production` reviewer.
+Once approved, they run:
 
 - `tool/publish_appcast.sh` with `SPARKLE_ED_KEY_FILE` set. It checks the key's
   public half against `SPARKLE_PUBLIC_ED_KEY` in `Sparkle.xcconfig` (derived
@@ -85,17 +94,26 @@ approved, they run:
   `eddsaPublicKey` in `windows/release.json` (`winsparkle-tool public-key`), and
   checks the new signature against that same public key (`winsparkle-tool
   verify`).
+- `tool/linux/promote_release.sh --key=…`. It downloads the AppImage from the
+  bucket origin and checks it against its `.sha256` sidecar, checks the key
+  against `eddsaPublicKey` in `linux/release.json`, and refuses to publish a
+  feed at any other URL than the `appcastUrl` there (on the production
+  bucket). `tool/linux/appcast.sh` then signs it, verifies the signature
+  against the shipped key, and inserts the item, newest first; the script
+  checks the result names this build, the CDN URL and the object's length,
+  and carries every earlier item over unchanged.
 
 Each key is written to the runner's temp directory, outside the checkout, and
 deleted when its step ends.
 
 Then a `tag` job tags the release **`v<version>`** (`tool/tag_release.sh`),
-with the macOS and Windows build numbers in the tag's message. It tags the
+with the macOS and Windows build numbers in the tag's message, and the Linux
+one once `linux/release.json` has a feed. It tags the
 commit that set the version, the oldest one whose `pubspec.yaml` adds
 `version: X.Y.Z+N`. That's the commit Release built. The head of `main` may
 have moved on while the preview was being tested. A tag is never moved: if
 `v<version>` already marks another commit (a `V=build` rebuild of a tagged
-version), the job leaves it and says so. It runs whenever neither appcast job
+version), the job leaves it and says so. It runs whenever no appcast job
 failed, so re-running Promote adds a tag that is missing.
 
 **One case needs a hand:** when `.github/workflows/` changed between the
@@ -253,7 +271,54 @@ Commit it. The next Release run uploads Windows build 1 as a preview. Builds
 from before this commit have no feed and will never update themselves;
 reinstall them by hand.
 
-### 5. Google Cloud: Workload Identity Federation, no JSON keys
+### 5. The Linux update key and `linux/release.json`
+
+A key of its own: never the Sparkle or WinSparkle key. **If it is lost,
+every installed Linux copy can never update again**: they all carry its
+public half, and recovering means a new key, a build everyone downloads by
+hand, and telling them.
+
+The feed follows the layout of the other two,
+`https://asdl.serverpod.dev/appcast/linux/appcast.xml`, with the releases at
+`releases/linux/X.Y.Z/bN/AppStudio-X.Y.Z-x86_64.AppImage`. Builds compile
+that URL in, and promote refuses to write the production feed anywhere else,
+so settle it before the first build ships.
+
+The key is Ed25519 in PEM, as `tool/linux/appcast.sh` reads it. It needs
+OpenSSL 3: on a Mac that is Homebrew's (`brew install openssl@3`), since
+macOS's own `openssl` is LibreSSL and does not know Ed25519.
+
+```bash
+OPENSSL=$(brew --prefix openssl@3)/bin/openssl   # on Linux: OPENSSL=openssl
+d=$(mktemp -d); chmod 700 "$d"
+$OPENSSL genpkey -algorithm ed25519 -out "$d/linux_update.pem"
+$OPENSSL pkey -in "$d/linux_update.pem" -pubout -outform DER | tail -c 32 | base64   # the public key
+gh secret set LINUX_ED25519_PRIVATE_KEY --env production --repo $REPO < "$d/linux_update.pem"
+# back it up next to the Sparkle and WinSparkle keys, but separately from them, then:
+rm -P "$d/linux_update.pem"; rmdir "$d"   # on Linux: shred -u, then rmdir
+```
+
+Set `linux/release.json`:
+
+```json
+{
+  "appcastUrl": "https://asdl.serverpod.dev/appcast/linux/appcast.xml",
+  "eddsaPublicKey": "<the public key printed above>"
+}
+```
+
+**Commit it together with a version bump** (`make set_version V=…`). Linux
+takes pubspec's version and build, and nothing of Linux is in the bucket
+yet. So the first Release run after this commit uploads a Linux build of
+whatever pubspec names. Without a bump, that build would carry the version
+macOS already shipped, built from later code. Builds from before this commit
+have no feed and never check for updates.
+
+No Google Cloud change is needed: the bucket roles in step 6 are scoped by
+prefix (`releases/`, `appcast/`, `downloads/`), which the Linux paths sit
+under, and the CDN invalidator covers any path.
+
+### 6. Google Cloud: Workload Identity Federation, no JSON keys
 
 GitHub's OIDC token is exchanged for a short-lived token of one of two
 service accounts. Each account is bound to exactly one GitHub environment of
@@ -350,7 +415,7 @@ done
 The scripts treat invalidation as best-effort. If it is missing, the log
 shows a warning and the cache expires within its max-age.
 
-### 6. GitHub variables
+### 7. GitHub variables
 
 These are not secrets. They identify; they grant nothing on their own.
 
@@ -372,6 +437,7 @@ gh variable set GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT --repo $REPO --body $PROMOTE
 | `APPLE_NOTARY_API_ISSUER_ID` | `release-upload` | the team's Issuer ID |
 | `SPARKLE_ED25519_PRIVATE_KEY` | `production` | `generate_keys -x` output |
 | `WINSPARKLE_ED25519_PRIVATE_KEY` | `production` | the WinSparkle key file |
+| `LINUX_ED25519_PRIVATE_KEY` | `production` | the Linux update key, Ed25519 PEM (`openssl genpkey`) |
 
 ## If something fails
 
@@ -379,7 +445,7 @@ gh variable set GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT --repo $REPO --body $PROMOTE
   succeeded.** GitHub's token was accepted, but its subject matches no
   `workloadIdentityUser` binding on the service account. Compare the bindings
   with `gh api repos/serverpod/appstudio/actions/oidc/customization/sub` (step
-  5).
+  6).
 - **`storage.buckets.get` denied on upload.** This version of gcloud reads
   bucket metadata before a copy. Grant both accounts a role with only that
   permission on the bucket.
@@ -394,3 +460,52 @@ gh variable set GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT --repo $REPO --body $PROMOTE
 - **Promote: "the signing key does not match".** The secret is not the key the
   app ships. Do not change the shipped key to make it match: every installed
   copy has the old one.
+- **Linux: "The bundle needs glibc X, not 2.38".** `build_appimage.sh` reads
+  the highest `GLIBC_x.y` the bundle references and stops when it changes,
+  because the "needs a newer Linux" message and the download page name
+  distributions for that version. Check which version the bundle now needs
+  and why (a new runner image, a new CEF). Then update `glibc_expected` and
+  `glibc_examples` in `tool/linux/build_appimage.sh` and the download page
+  text in `specs/linux_appimage.md` (part D). Do not lower the check. The
+  job builds on `ubuntu-24.04`, the oldest Ubuntu the AppImage supports;
+  keep it there.
+- **Linux promote: "builds read their updates from …".** The `appcastUrl`
+  in `linux/release.json` is not the feed this bucket's CDN serves. Fix the
+  file, never the check: builds already out there read the URL they were
+  built with.
+
+## Testing the Linux half before it reaches users
+
+1. **Locally, against a test feed.** On Linux, build twice with a test key's
+   public half and a local feed, bumping the version in between (wait a few
+   seconds after the bump if VS Code is open: its Dart extension runs `pub
+   get` on pubspec changes and races the build):
+
+   ```bash
+   openssl genpkey -algorithm ed25519 -out /tmp/test.pem   # outside the repo
+   export APPSTUDIO_EDDSA_PUBLIC_KEY=$(openssl pkey -in /tmp/test.pem -pubout -outform DER | tail -c 32 | base64 -w0)
+   export APPSTUDIO_APPCAST_URL=http://127.0.0.1:8000/appcast.xml
+   make appimage && cp dist/linux/*.AppImage /tmp/feed/old.AppImage
+   # bump the version, then:
+   make appimage && cp dist/linux/*.AppImage /tmp/feed/new.AppImage
+   tool/linux/appcast.sh --key /tmp/test.pem --url http://127.0.0.1:8000/new.AppImage \
+     --feed /tmp/feed/appcast.xml /tmp/feed/new.AppImage
+   (cd /tmp/feed && python3 -m http.server 8000)
+   ```
+
+   Start `old.AppImage`: Help → Check for Updates must offer the new one,
+   install it and restart into it. Keep the key, the feed and the test
+   public key out of the repo (`.gitignore` covers `*.pem` and
+   `/appcast*.xml` at the root), and put `pubspec.yaml` back.
+2. **The scripts, dry.** `tool/linux/publish_release.sh --dry-run` runs
+   every upload gate on the built AppImage. `tool/linux/promote_release.sh
+   --key=… --dry-run` signs the uploaded build into a copy of the live feed
+   and leaves it in a temporary folder it names, without uploading.
+3. **A staging bucket.** Both scripts take `--bucket=NAME` (and
+   `--impersonate-service-account=SA`), like the macOS ones; on a bucket
+   other than production every URL is that bucket's origin and nothing is
+   invalidated. The promoted feed must hold the item with the right URL,
+   length, build and signature.
+4. **The real thing.** Install the previous public build on a clean Ubuntu
+   24.04 or newer, promote the new one, and check that the app offers and
+   installs it.

@@ -199,6 +199,8 @@ void main() {
       required String pubspec,
       required String appcastUrl,
       String downloadsUrl = 'file:///nonexistent/macos.json',
+      String linuxAppcastUrl = 'file:///nonexistent/linux.xml',
+      String linuxDownloadsUrl = 'file:///nonexistent/linux.json',
     }) async {
       final result = await Process.run(
         '/bin/bash',
@@ -207,6 +209,8 @@ void main() {
           'PUBSPEC': pubspec,
           'APPCAST_URL': appcastUrl,
           'DOWNLOADS_URL': downloadsUrl,
+          'LINUX_APPCAST_URL': linuxAppcastUrl,
+          'LINUX_DOWNLOADS_URL': linuxDownloadsUrl,
         },
       );
       return (
@@ -265,6 +269,46 @@ void main() {
       );
       expect(code, 0);
       expect(text, contains('version: 1.0.1+10'));
+    });
+
+    test('clears a build only the Linux feeds have seen', () async {
+      // Linux shares pubspec's counter. When the macOS job fails after the
+      // Linux one uploaded b9, only the Linux pointer knows b9; handing it
+      // out again would make Release skip Linux for the new commit.
+      final pubspec = await pubspecWith('1.0.0+8');
+      final feed = await appcastWith([7]);
+      final linux = File(p.join(tmp.path, 'linux.json'));
+      await linux.writeAsString(
+        '{"latest": {"build": 7}, "preview": {"build": 9}}',
+      );
+      final (code, text, _) = await run(
+        'build',
+        pubspec: pubspec,
+        appcastUrl: feed,
+        linuxDownloadsUrl: 'file://${linux.path}',
+      );
+      expect(code, 0);
+      expect(text, contains('version: 1.0.0+10'));
+    });
+
+    test('clears a build in the Linux appcast', () async {
+      final pubspec = await pubspecWith('1.0.0+7');
+      final feed = await appcastWith([7]);
+      final linux = File(p.join(tmp.path, 'linux.xml'));
+      // appcast.sh writes the build as an enclosure attribute.
+      await linux.writeAsString(
+        '<rss><channel><item><enclosure url="https://example.com/a" '
+        'sparkle:version="12" sparkle:os="linux-x86_64"/></item>'
+        '</channel></rss>',
+      );
+      final (code, text, _) = await run(
+        'patch',
+        pubspec: pubspec,
+        appcastUrl: feed,
+        linuxAppcastUrl: 'file://${linux.path}',
+      );
+      expect(code, 0);
+      expect(text, contains('version: 1.0.1+13'));
     });
 
     test('"build" republishes the same version under a new counter', () async {

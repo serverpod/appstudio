@@ -1069,15 +1069,25 @@ full rationale are in `specs/release_ci.md`.
   Mac). **Windows is the installer artifact from the CI run of the same
   commit**, unsigned.
 - **Windows is skipped while `windows/release.json` lacks `appcastUrl` or
-  `eddsaPublicKey`.** A build without them never checks for updates.
+  `eddsaPublicKey`, and Linux while `linux/release.json` does.** A build
+  without them never checks for updates.
+- **Linux is built in Release itself**, `make appimage` on `ubuntu-24.04`
+  (the oldest Ubuntu it supports, so the glibc check in
+  `build_appimage.sh` holds), and uploaded by `tool/linux/publish_release.sh`
+  with the macOS gates. Its build number is pubspec's, so `set_version.sh`
+  also clears the Linux appcast and `downloads/linux.json`.
+  `tool/publish_downloads.sh --platform=linux` writes that pointer.
 - **`promote.yml` is `workflow_dispatch` only.** You type the version as
   confirmation, it runs from `main`, and the promote jobs wait for the
   `production` environment's required reviewers. The keys come from that
   environment's secrets as files in the runner's temp directory:
   `SPARKLE_ED_KEY_FILE` for `publish_appcast.sh`, which checks the derived
-  public key (`tool/lib/eddsa_public_key.py`) against the shipped one, and
+  public key (`tool/lib/eddsa_public_key.py`) against the shipped one,
   `-PrivateKeyFile` for `promote_release.ps1`, which checks against
-  `release.json` and verifies its own signature.
+  `release.json` and verifies its own signature, and `--key` for
+  `tool/linux/promote_release.sh`, which signs the bucket's object with
+  `appcast.sh` (verified against `linux/release.json`) and refuses to write
+  the production feed anywhere but that file's `appcastUrl`.
 - **Google Cloud is Workload Identity Federation**, with no JSON keys. There
   are two service accounts, each bound to one environment. The uploader can
   only *create* under `releases/`, so IAM now enforces the immutability too.
@@ -2395,7 +2405,10 @@ change is behaviour-neutral on all three (a null check, say).
   start page, unless another tool's entry already names App Studio.
 - **Updates** (`lib/update/linux/`) are App Studio's own, from a Sparkle
   appcast with an Ed25519 signature over the file, written by
-  `tool/linux/appcast.sh`. The feed URL and public key are in
+  `tool/linux/appcast.sh`. Release and Promote run it in CI like the other
+  two platforms (`specs/release_ci.md`): `appcast/linux/appcast.xml`,
+  `downloads/linux.json`, `releases/linux/<v>/b<n>/`, and the key in the
+  `LINUX_ED25519_PRIVATE_KEY` secret. The feed URL and public key are in
   `linux/release.json`; both empty means no updates, and the build refuses
   only one. The feed itself is not signed: nothing from it but the file may
   be trusted, which is why the version is validated before it reaches the
