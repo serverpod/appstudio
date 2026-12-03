@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:appstudio/platform/system_requirements.dart';
 import 'package:appstudio/process/database_repair_view.dart';
 import 'package:appstudio/process/full_restart_view.dart';
 import 'package:appstudio/process/new_project_view.dart';
@@ -217,6 +218,26 @@ class FakeDatabaseRepair extends ChangeNotifier implements DatabaseRepairView {
   Future<void> resetDatabase() async {
     resets++;
     databaseIsDamaged = false;
+    notifyListeners();
+  }
+}
+
+/// A computer that falls short by [shortfalls], until Try Anyway.
+class FakeSystemRequirements extends ChangeNotifier
+    implements SystemRequirementsView {
+  FakeSystemRequirements({required this.shortfalls});
+
+  @override
+  final List<RequirementShortfall> shortfalls;
+
+  int triedAnyway = 0;
+
+  @override
+  bool get blocksLaunch => shortfalls.isNotEmpty && triedAnyway == 0;
+
+  @override
+  Future<void> tryAnyway() async {
+    triedAnyway++;
     notifyListeners();
   }
 }

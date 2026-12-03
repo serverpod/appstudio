@@ -66,6 +66,11 @@ abstract interface class WindowsSystem {
   /// fetched yet into its root store (`windows_roots.dart` says why that
   /// matters). True when the chain ends in a trusted root.
   Future<bool> buildCertificateChain(Uint8List der);
+
+  /// The RAM fitted in the computer, in bytes, or null when Windows cannot
+  /// say. What the firmware reports as installed where it does, so a 16 GB
+  /// computer reads as 16 GB whatever its graphics have reserved.
+  int? installedMemoryBytes();
 }
 
 /// No registry, no prompt: every read finds nothing and every change fails.
@@ -98,6 +103,9 @@ class NoWindowsSystem implements WindowsSystem {
 
   @override
   String? protocolHandler(String scheme) => null;
+
+  @override
+  int? installedMemoryBytes() => null;
 
   @override
   Future<bool> buildCertificateChain(Uint8List der) async => false;

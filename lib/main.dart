@@ -11,6 +11,7 @@ import 'platform/afunix_settle.dart';
 import 'platform/compact_window.dart';
 import 'platform/host.dart';
 import 'platform/linux/desktop_integration.dart';
+import 'platform/system_requirements.dart';
 import 'platform/window_close.dart';
 import 'platform/windows/win32_system.dart';
 import 'platform/windows/windows_roots.dart';
@@ -41,6 +42,7 @@ import 'ui/uninstall/uninstalled_screen.dart';
 import 'uninstall/uninstaller.dart';
 import 'ui/toolchain/toolchain_setup_screen.dart';
 import 'ui/studio_shell.dart';
+import 'ui/system_requirements_screen.dart';
 import 'widgets/nothing_pushed.dart';
 
 Future<void> main() async {
@@ -57,6 +59,11 @@ Future<void> main() async {
 
   final themeController = ThemeController();
   await themeController.load();
+
+  // Whether this computer is up to running a project. Read before anything
+  // is shown, because a computer that falls short hears so first — ahead of
+  // first-run setup and its downloads.
+  final requirements = await SystemRequirementsController.create();
 
   final toolchains = await ToolchainController.create();
   final session = ProjectSession();
@@ -111,6 +118,7 @@ Future<void> main() async {
   runApp(
     AppStudioApp(
       themeController: themeController,
+      requirements: requirements,
       toolchains: toolchains,
       session: session,
         process: process,
@@ -130,6 +138,7 @@ class AppStudioApp extends StatefulWidget {
   const AppStudioApp({
     super.key,
     required this.themeController,
+    required this.requirements,
     required this.toolchains,
     required this.session,
     required this.process,
@@ -144,6 +153,10 @@ class AppStudioApp extends StatefulWidget {
   });
 
   final ThemeController themeController;
+
+  /// Whether the computer meets App Studio's requirements, and the launch
+  /// gate for one that does not.
+  final SystemRequirementsController requirements;
   final ToolchainController toolchains;
   final ProjectSession session;
   final ServerpodProcessController process;
@@ -234,7 +247,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
       onSetAutomaticUpdates: (enabled) =>
           unawaited(widget.updates.setAutomaticallyChecks(enabled)),
       automaticUpdatesEnabled: () => widget.updates.state.automaticallyChecks,
-      canOpenProjects: () => !_needsToolchainSetup,
+      canOpenProjects: () => _canOpenProjects,
       onCreateAndApplyMigrations: () => _withNavigatorContext(
         (context) => createAndApplyMigrations(context, widget.process),
       ),
@@ -250,6 +263,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     // re-sync when the last install lands.
     _menuCanOpenProjects = !_needsToolchainSetup;
     widget.toolchains.addListener(_onToolchainsChanged);
+    widget.requirements.addListener(_onRequirementsChanged);
     _noticedProjectPath = widget.session.projectPath;
     widget.session.addListener(_onSessionChanged);
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
@@ -261,7 +275,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     unawaited(_macMenu!.install());
     // With setup done, the start page is the first screen: offer once it is
     // up. Otherwise the end of setup offers (`_onToolchainsChanged`).
-    if (!_needsToolchainSetup) {
+    if (!_needsToolchainSetup && !_belowRequirements) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _offerAddToApplications(),
       );
@@ -350,7 +364,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
         onSetAutomaticUpdates: (enabled) =>
             unawaited(widget.updates.setAutomaticallyChecks(enabled)),
         automaticUpdatesEnabled: () => widget.updates.state.automaticallyChecks,
-        canOpenProjects: () => !_needsToolchainSetup,
+        canOpenProjects: () => _canOpenProjects,
         onCreateAndApplyMigrations: () => _withNavigatorContext(
           (context) => createAndApplyMigrations(context, widget.process),
         ),
@@ -359,6 +373,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
         ),
         changes: Listenable.merge([
           widget.updates,
+          widget.requirements,
           widget.toolchains,
           widget.previewMode,
           widget.desktopIntegration,
@@ -399,10 +414,23 @@ class _AppStudioAppState extends State<AppStudioApp> {
     // current for exactly that reason: a second pop here would take `home` with
     // it and leave an empty navigator.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      // Behind the requirements question nothing is swapped: that screen
+      // stays until it is answered, and the clear would take its question.
+      if (!mounted || _belowRequirements) return;
       _clearPushedRoutes();
       // After the clear, or it would take the question with it.
       if (canOpen) _offerAddToApplications();
+    });
+    _syncMenu();
+  }
+
+  /// "Try Anyway" on the requirements question: the gate lifts and setup or
+  /// the start page takes the screen, as if the app had just opened on it.
+  void _onRequirementsChanged() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _belowRequirements) return;
+      _clearPushedRoutes();
+      if (!_needsToolchainSetup) _offerAddToApplications();
     });
     _syncMenu();
   }
@@ -428,6 +456,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
   bool _onStartPage() =>
       mounted &&
       widget.session.projectPath == null &&
+      !_belowRequirements &&
       !_needsToolchainSetup &&
       _uninstalled == null &&
       nothingPushedOver(_navigatorKey);
@@ -444,6 +473,13 @@ class _AppStudioAppState extends State<AppStudioApp> {
   /// Whether the first-run setup screen owns the window — see
   /// [ToolchainController.needsSetup].
   bool get _needsToolchainSetup => widget.toolchains.needsSetup;
+
+  /// The requirements question owns the window: the computer falls short and
+  /// the user has not yet chosen to go on.
+  bool get _belowRequirements => widget.requirements.blocksLaunch;
+
+  /// What File → Open, Open Recent and Settings follow: neither gate is up.
+  bool get _canOpenProjects => !_needsToolchainSetup && !_belowRequirements;
 
   /// Opening a project auto-starts the server, so this is the moment the long
   /// first compile begins — say so before it looks like a hang.
@@ -608,6 +644,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     _lifecycle?.dispose();
     widget.updates.removeListener(_syncMenu);
     widget.toolchains.removeListener(_onToolchainsChanged);
+    widget.requirements.removeListener(_onRequirementsChanged);
     widget.session.removeListener(_onSessionChanged);
     _macMenu?.dispose();
     // Same teardown Sparkle runs before it relaunches, so the two paths cannot
@@ -633,6 +670,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     widget.previewMode.dispose();
     widget.logView.dispose();
     widget.desktopIntegration.dispose();
+    widget.requirements.dispose();
     super.dispose();
   }
 
@@ -641,6 +679,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.themeController,
+        widget.requirements,
         widget.toolchains,
         widget.previewMode,
       ]),
@@ -674,6 +713,11 @@ class _AppStudioAppState extends State<AppStudioApp> {
             // moment; the shell would otherwise keep rendering panes for a
             // session that is being dismantled underneath it.
             null when _uninstalling => const UninstallingScreen(),
+            // First of the two gates: a computer that cannot run a project
+            // should not be taken through setup's downloads to find out.
+            null when _belowRequirements => SystemRequirementsScreen(
+              requirements: widget.requirements,
+            ),
             // Before the start page, not over it: there is nothing to create or
             // open a project with yet.
             null when _needsToolchainSetup => ToolchainSetupScreen(

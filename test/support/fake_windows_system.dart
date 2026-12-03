@@ -84,6 +84,12 @@ class FakeWindowsSystem implements WindowsSystem {
     return onElevated?.call(this, executable, parameters);
   }
 
+  /// What [installedMemoryBytes] answers; null stands for Windows not saying.
+  int? installedMemory;
+
+  @override
+  int? installedMemoryBytes() => installedMemory;
+
   /// Developer Mode, as the elevated `reg add` would set it.
   void setDeveloperMode(bool on) => values[keyFor(
       RegistryRoot.localMachine, kAppModelUnlockKey, kDeveloperModeValue)] =

@@ -207,6 +207,33 @@ class Win32System implements WindowsSystem {
           int Function(int, int, Pointer<Utf16>, Pointer<Utf16>,
               Pointer<Utf16>, Pointer<Uint32>)>('AssocQueryStringW');
 
+  // BOOL GetPhysicallyInstalledSystemMemory(PULONGLONG TotalMemoryInKilobytes)
+  static final _getPhysicallyInstalledSystemMemory = _kernel32.lookupFunction<
+      Int32 Function(Pointer<Uint64>),
+      int Function(Pointer<Uint64>)>('GetPhysicallyInstalledSystemMemory');
+
+  // BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX)
+  static final _globalMemoryStatusEx = _kernel32.lookupFunction<
+      Int32 Function(Pointer<_MemoryStatusEx>),
+      int Function(Pointer<_MemoryStatusEx>)>('GlobalMemoryStatusEx');
+
+  /// The firmware's figure first: it is what was fitted. A computer whose
+  /// SMBIOS tables are missing or wrong — some virtual machines — fails that
+  /// call, and what Windows itself can use is the next best answer.
+  @override
+  int? installedMemoryBytes() => using((arena) {
+        final kilobytes = arena<Uint64>();
+        if (_getPhysicallyInstalledSystemMemory(kilobytes) != 0 &&
+            kilobytes.value > 0) {
+          return kilobytes.value * 1024;
+        }
+        final status = arena<_MemoryStatusEx>();
+        status.ref.dwLength = sizeOf<_MemoryStatusEx>();
+        if (_globalMemoryStatusEx(status) == 0) return null;
+        final total = status.ref.ullTotalPhys;
+        return total > 0 ? total : null;
+      });
+
   static const _assocfIsProtocol = 0x00001000;
   static const _assocstrFriendlyAppName = 4;
 
@@ -378,6 +405,28 @@ final class _CertChainContext extends Struct {
   external int dwErrorStatus;
   @Uint32()
   external int dwInfoStatus;
+}
+
+/// MEMORYSTATUSEX.
+final class _MemoryStatusEx extends Struct {
+  @Uint32()
+  external int dwLength;
+  @Uint32()
+  external int dwMemoryLoad;
+  @Uint64()
+  external int ullTotalPhys;
+  @Uint64()
+  external int ullAvailPhys;
+  @Uint64()
+  external int ullTotalPageFile;
+  @Uint64()
+  external int ullAvailPageFile;
+  @Uint64()
+  external int ullTotalVirtual;
+  @Uint64()
+  external int ullAvailVirtual;
+  @Uint64()
+  external int ullAvailExtendedVirtual;
 }
 
 /// SHELLEXECUTEINFOW (64-bit layout).

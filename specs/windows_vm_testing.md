@@ -66,8 +66,12 @@ Note anything seen on screen that the report cannot show.
 
 ### Pass A — first run (snapshot `pristine`)
 
-1. Start `appstudio.exe`. Expect the **setup screen**, then the plan:
-   Developer Mode, Git for Windows, Flutter, Serverpod, with versions.
+1. Start `appstudio.exe`. The VM has 8 GB and 4 vCPUs, so expect **"App
+   Studio is unlikely to run on this computer"** first, listing both, before
+   anything is downloaded → *Try Anyway*. It must not come back on later
+   starts from the same snapshot chain. Then expect the **setup screen** and
+   the plan: Developer Mode, Git for Windows, Flutter, Serverpod, with
+   versions.
 2. **Install.** Expect, in order:
    - a **Windows UAC prompt** for Developer Mode → *Yes*;
    - Git downloading, verifying, installing (no Git windows should appear);

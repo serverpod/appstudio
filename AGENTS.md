@@ -1781,6 +1781,52 @@ make widgetbook    # every screen and dialog, in every state, light and dark
 - **`MacAppMenu.install()` calls `MacMenuBar.reset()` first, and must keep doing so.** A hot restart replaces the Dart isolate but not the engine, its plugins or the native `NSMenu`, so without it every menu is added again on each restart — and `_recentItemIds` comes back empty, so Open Recent duplicates too. `reset()` removes exactly the items this plugin added: those are the ones carrying a String `representedObject`, which is also how the plugin finds items by id, so stock MainMenu.xib entries cannot be stripped.
 - **Never return `menuItem.isEnabled` from `validateMenuItem`** for an item the plugin overrode. Under automatic enabling AppKit *writes* `isEnabled` from the previous validation pass, so reading it back is a latch, not a query. MainMenu.xib ships `Preferences…` with no action at all, so AppKit disabled it before the override was installed and it could never re-enable — the Settings item was permanently greyed out. Overridden standard items are tracked in `overriddenItems` and validate to `true`; the Dart handler decides what happens when they fire.
 
+## The requirements check — before anything else at launch
+
+A computer below App Studio's requirements is told so **before first-run
+setup**, which would otherwise download a few GB of tools onto a machine that
+cannot run a project. `main()` creates `SystemRequirementsController` before
+`runApp`, and `home` shows `SystemRequirementsScreen` ahead of the setup
+screen and the shell while `blocksLaunch` is true.
+
+- **The requirements are 16 GB of memory and 8 logical cores**
+  (`platform/system_requirements.dart`). Anything short of either raises the
+  same question — "App Studio is unlikely to run on this computer", listing
+  only what falls short, **Try Anyway** and **Quit** (Quit on the right, as
+  the default). One level, on purpose: there is no softer "may be slow" tier.
+- **The memory bar is 13 GiB, not 16.** A 16 GB computer never reports all
+  of it where the figure is what the OS can use — Linux always — and
+  integrated graphics can hold back 2 GB; 12 GB, the next size down, reports
+  under 12. The dialog shows the figure rounded to the GB the computer was
+  sold with.
+- **The core count is a proxy for speed, chosen over a benchmark.** It is
+  instant and the same on every start; a timed run varies with battery saver
+  and whatever else starts at login, and a wrong "unlikely to run" costs a
+  user. It passes every Apple Silicon Mac and four cores with two threads
+  each, and fails dual-core laptops and four-thread budget chips. It says
+  nothing about how fast a core is.
+- **Reading the hardware** (`platform/system_hardware.dart`): Windows is asked
+  directly (`WindowsSystem.installedMemoryBytes` —
+  `GetPhysicallyInstalledSystemMemory`, then `GlobalMemoryStatusEx` where the
+  firmware does not say), macOS through `/usr/sbin/sysctl -n hw.memsize`,
+  Linux from `/proc/meminfo`. **A reading that fails or takes over two
+  seconds is null, and a null is never held against the computer**: the check
+  must not be what stops the app from starting.
+- **Try Anyway is remembered with the readings it was made for**
+  (`system_requirements.tried_anyway` = `memory=8/16;processor=4/8`), so the
+  same computer never asks twice and one that reads differently later asks
+  again. It is a preference, so an uninstall forgets it.
+- **While the question is up it owns the window, like setup.**
+  `_canOpenProjects` in `main.dart` is false for either gate, which is what
+  File → Open, Open Recent and Settings follow, and `_onStartPage` is false,
+  so no other launch question (Linux's add-to-applications, the update
+  check) lands on top. The screen asks again if its dialog is cleared away
+  rather than answered.
+- **Quit is `quitApp()` (`exit(0)`)**, as in the setup dialogs: nothing has
+  been started yet that would need stopping.
+- The Windows test VM is 8 GB and 4 vCPUs (`specs/windows_vm_testing.md`), so
+  every pass from a pristine snapshot starts with this question.
+
 ## First run
 
 `main.dart` picks the whole screen from `toolchains.inventory.needsSetup`:
