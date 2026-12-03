@@ -1,4 +1,4 @@
 {
-  "appcastUrl": "",
-  "eddsaPublicKey": ""
+  "appcastUrl": "https://asdl.serverpod.dev/appcast/linux/appcast.xml",
+  "eddsaPublicKey": "2IAWi0q9KGpD4T2UnMGRSr8dUVXkgjtCL45yOMobKjU="
 }
