@@ -222,7 +222,10 @@ jobs:
 
       # Same handling as the macOS key: outside the checkout, gone at the end.
       # The script checks it against eddsaPublicKey in windows/release.json
-      # first, and verifies the signature it made against that key.
+      # first, and verifies the signature it made against that key. Before
+      # signing anything it checks the uploaded installer's Authenticode
+      # signature (verify_signatures.ps1): an installer Release did not sign
+      # with Azure Artifact Signing never reaches the appcast.
       - name: Promote into the appcast
         shell: powershell
         env:

@@ -13,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $ReleaseFile = Join-Path $RepoRoot 'windows\release.json'
 $DistDir = Join-Path $RepoRoot 'dist\windows'
+$BundleDir = Join-Path $RepoRoot 'build\windows\x64\runner\Release'
 $AppcastPath = 'appcast/windows/appcast.xml'
 $DownloadsPath = 'downloads/windows.json'
 
@@ -97,6 +98,22 @@ function Get-PublishedText([string]$Url) {
 
 function Get-Sha256([string]$Path) {
   return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
+}
+
+# Every file in the release bundle that carries an Authenticode signature, or
+# should: the executables and DLLs. CEF's .pak/.dat/.bin files and Dart's
+# data\app.so are not PE files and cannot be signed.
+function Get-BundleBinaries([string]$Dir = $BundleDir) {
+  return @(Get-ChildItem -Path $Dir -Recurse -File -Include '*.exe', '*.dll')
+}
+
+# The bundle's binaries with no signature at all: the ones we built. A file
+# its vendor signed (some of the Visual C++ runtime, d3dcompiler_47.dll) keeps
+# that signature: signing it again would replace it with ours.
+function Get-UnsignedBinaries([string]$Dir = $BundleDir) {
+  return @(Get-BundleBinaries $Dir | Where-Object {
+    (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned'
+  })
 }
 
 # The first field of a `.sha256` sidecar: "<hash>  <file name>".

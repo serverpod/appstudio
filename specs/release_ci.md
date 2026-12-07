@@ -5,7 +5,7 @@ Mac, with the same scripts and the same gates.
 
 | Workflow | Runs | Does | Reaches users |
 |---|---|---|---|
-| `release.yml` | after CI passes on a push to `main`, or by hand | builds, signs and notarizes macOS; takes the Windows installer CI built; builds the Linux AppImage; uploads all three, preview only | no |
+| `release.yml` | after CI passes on a push to `main`, or by hand | builds, signs and notarizes macOS; builds Windows and signs it with Azure Artifact Signing; builds the Linux AppImage; uploads all three, preview only | no |
 | `promote.yml` | by hand only, after a reviewer approves | adds the uploaded builds to the appcasts | yes |
 
 ## When something is uploaded
@@ -38,8 +38,7 @@ This is the recommended answer to "upload when the version changes, or what?":
 - **Uploading on every push could not work anyway.** Signing and notarizing
   make every build's bytes different, and published objects are immutable.
 - **Only commits that passed CI are released.** The workflow is chained to CI
-  (`workflow_run`), and the Windows installer is the very artifact CI built
-  and tested alongside. "Passed" means the `macos-latest`, `windows-latest`
+  (`workflow_run`). "Passed" means the `macos-latest`, `windows-latest`
   and `windows installer` jobs succeeded; Linux also needs `ubuntu-24.04`,
   and only Linux waits on it. Release checks those jobs by name, so a job
   added to CI later that is allowed to fail cannot block a release.
@@ -72,7 +71,11 @@ installed it would stay on it. Steps 4 and 5 below set them.
 **Testing the signing setup without a release:** run **Actions → Release →
 Run workflow** with *test_macos_build* ticked. It builds, signs and notarizes
 macOS, then keeps the zip as a run artifact for 7 days. It uploads nothing and
-needs no Google Cloud access.
+needs no Google Cloud access. *test_windows_build* does the same for Windows:
+it builds, signs and verifies the installer, and keeps it as
+`windows-test-build`. Download it on a clean PC and check that Windows names the
+publisher: in SmartScreen's prompt, if one shows, and under the file's
+Properties → Digital Signatures.
 
 ## What promote does
 
@@ -426,6 +429,39 @@ gh variable set GCP_RELEASE_UPLOAD_SERVICE_ACCOUNT --repo $REPO --body $UPLOAD_S
 gh variable set GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT --repo $REPO --body $PROMOTE_SA
 ```
 
+### 8. Azure Artifact Signing (Windows Authenticode)
+
+Done in the Azure portal: identity validation, the `Serverpod` signing
+account in North Europe (`https://neu.codesigning.azure.net/`), the
+`production` public-trust certificate profile, and an identity (an app
+registration or a user-assigned managed identity) with the *Artifact Signing
+Certificate Profile Signer* role on that profile. The workflow signs in with
+OIDC, so there is **no client secret** and no certificate file. The
+identity's federated credential must match the token the `windows` job of
+`release.yml` gets. That job runs in the `release-upload` environment, so the
+subject is:
+
+```
+repo:serverpod/appstudio:environment:release-upload
+```
+
+with issuer `https://token.actions.githubusercontent.com` and audience
+`api://AzureADTokenExchange`. (If step 6 customised the repository's OIDC
+subject claim, use the subject that customisation produces:
+`gh api repos/serverpod/appstudio/actions/oidc/customization/sub`.)
+
+Three IDs are kept as secrets, though they grant nothing without that token:
+
+```bash
+gh secret set AZURE_CLIENT_ID --repo $REPO        # the identity's client ID
+gh secret set AZURE_TENANT_ID --repo $REPO
+gh secret set AZURE_SUBSCRIPTION_ID --repo $REPO  # the signing account's
+```
+
+The account, profile and endpoint are not secret: they are the
+`ARTIFACT_SIGNING_*` variables at the top of the `windows` job. Check the
+setup with *test_windows_build* (above).
+
 ### Where each secret lives
 
 | Secret | Environment | What it is |
@@ -435,6 +471,9 @@ gh variable set GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT --repo $REPO --body $PROMOTE
 | `APPLE_NOTARY_API_KEY_P8` | `release-upload` | the `AuthKey_*.p8` contents |
 | `APPLE_NOTARY_API_KEY_ID` | `release-upload` | its Key ID |
 | `APPLE_NOTARY_API_ISSUER_ID` | `release-upload` | the team's Issuer ID |
+| `AZURE_CLIENT_ID` | repository (or `release-upload`) | the identity that signs Windows builds (Artifact Signing) |
+| `AZURE_TENANT_ID` | repository (or `release-upload`) | its tenant |
+| `AZURE_SUBSCRIPTION_ID` | repository (or `release-upload`) | the subscription holding the signing account |
 | `SPARKLE_ED25519_PRIVATE_KEY` | `production` | `generate_keys -x` output |
 | `WINSPARKLE_ED25519_PRIVATE_KEY` | `production` | the WinSparkle key file |
 | `LINUX_ED25519_PRIVATE_KEY` | `production` | the Linux update key, Ed25519 PEM (`openssl genpkey`) |
@@ -457,6 +496,20 @@ gh variable set GCP_RELEASE_PROMOTE_SERVICE_ACCOUNT --repo $REPO --body $PROMOTE
   names the identity it expected.
 - **Notarization `Invalid`.** The log of that submission is printed below the
   status, as with `make build`.
+- **Windows, `azure/login`: "AADSTS70021: No matching federated identity
+  record found".** The federated credential's subject is not the job's; see
+  step 8. The error prints the subject GitHub sent.
+- **Windows, signing: 403 Forbidden.** The identity lacks the
+  *Artifact Signing Certificate Profile Signer* role on the `production`
+  profile, or the endpoint is not the account's region.
+- **Windows: "signed by …, not through Artifact Signing" or "not
+  timestamped".** `verify_signatures.ps1` stopped the upload. A file that
+  was signed by someone else before we signed it is left alone on purpose;
+  if `appstudio.exe` or the installer is the one named, the signing step did
+  not run on it.
+- **Windows promote: "not signed" for the installer.** The uploaded build
+  predates signing. Bump Windows's `build` and release a signed one; pass
+  `-AllowUnsigned` to `promote_release.ps1` only by hand, and deliberately.
 - **Promote: "the signing key does not match".** The secret is not the key the
   app ships. Do not change the shipped key to make it match: every installed
   copy has the old one.
