@@ -1066,8 +1066,9 @@ full rationale are in `specs/release_ci.md`.
 - **macOS is signed in a throwaway keychain**, and notarized with an App Store
   Connect API key (`NOTARY_KEY_PATH`/`NOTARY_KEY_ID`/`NOTARY_ISSUER` in
   `distribute_macos.sh`; without them it uses the keychain profile, as on a
-  Mac). **Windows is the installer artifact from the CI run of the same
-  commit**, unsigned.
+  Mac). **Windows is built in Release itself and signed with Azure Artifact
+  Signing** (see Windows → Code signing); CI's own installer stays unsigned
+  and is only a gate.
 - **Windows is skipped while `windows/release.json` lacks `appcastUrl` or
   `eddsaPublicKey`, and Linux while `linux/release.json` does.** A build
   without them never checks for updates.
@@ -2337,7 +2338,8 @@ owns (decision D5):
 ```powershell
 tool\windows\build_release.ps1 -BumpBuild [-SignCommand "signtool sign ..."]
 tool\windows\publish_release.ps1 -Bucket <bucket> [-DryRun]   # preview
-tool\windows\promote_release.ps1 -Bucket <bucket> -PrivateKeyFile <pem> [-DryRun]
+tool\windows\promote_release.ps1 -Bucket <bucket> -PrivateKeyFile <pem> [-AllowUnsigned] [-DryRun]
+tool\windows\verify_signatures.ps1 [-Bundle <dir>] [-Installer <setup.exe>]
 ```
 
 - **Bundle:** the release ships the Visual C++ runtime and `WinSparkle.dll`
@@ -2355,8 +2357,34 @@ tool\windows\promote_release.ps1 -Bucket <bucket> -PrivateKeyFile <pem> [-DryRun
   - Put the public key and appcast URL in `release.json`.
   - Keep the private key with the macOS signing secrets, but separate from
     them.
-- Signing (Authenticode) is optional until there is a certificate. Unsigned
-  installers trigger SmartScreen.
+- **Code signing (Authenticode)** is Azure Artifact Signing, in
+  `release.yml` only: account `Serverpod`, certificate profile `production`,
+  endpoint `https://neu.codesigning.azure.net/`, SHA256 file and timestamp
+  digests, `http://timestamp.acs.microsoft.com`. OIDC through `azure/login`,
+  no secrets beyond the three IDs (`specs/release_ci.md`, step 8). The job:
+  1. `build_release.ps1 -BundleOnly`.
+  2. `azure/artifact-signing-action` signs the binaries with **no signature
+     at all** (`Get-UnsignedBinaries`). A vendor-signed file (the VC++
+     runtime, `d3dcompiler_47.dll`, `dxil.dll`) keeps its signature: never
+     pass the action a folder, which would re-sign those.
+  3. `verify_signatures.ps1 -Bundle`.
+  4. `build_release.ps1 -SkipBuild -ArtifactSigning`: Inno Setup signs
+     Setup, its uninstaller and Setup's temporary self-copies while it
+     compiles, through `artifact_sign.ps1`. That calls the ArtifactSigning
+     module the action installed, with the same settings. **The installer is
+     not signed by a second action step after packaging on purpose:** that
+     signs the outer `.exe` only, leaving the uninstaller unsigned, and Inno
+     warns that security software can block the unsigned self-copies.
+  5. `verify_signatures.ps1 -Installer`, then the upload.
+  - "Ours" is a valid, timestamped signature whose issuer is a
+    `Microsoft ID Verified` CA, which is where Artifact Signing certificates
+    come from. They live three days, so an untimestamped one would stop
+    validating.
+  - `promote_release.ps1` checks the uploaded installer's signature before
+    it EdDSA-signs it, so nothing unsigned reaches the appcast
+    (`-AllowUnsigned` for a deliberate exception).
+  - Locally `-SignCommand "signtool sign ..."` still works, and signs only
+    unsigned files too.
 
 ### CI
 

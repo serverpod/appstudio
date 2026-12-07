@@ -7,7 +7,9 @@ copies update to it.
 1. Reads the live appcast/windows/appcast.xml, or starts a new one.
 2. Downloads the installer windows/release.json names from the bucket and
    checks it against its .sha256 sidecar, so what gets signed is exactly what
-   users will download.
+   users will download. Then checks its Authenticode signature
+   (verify_signatures.ps1): only an installer signed through Azure Artifact
+   Signing is promoted, unless -AllowUnsigned is given.
 3. Signs it with WinSparkle's EdDSA tool and the private key in
    -PrivateKeyFile. That key pairs with eddsaPublicKey in windows/release.json
    and is never the macOS Sparkle key.
@@ -26,6 +28,7 @@ param(
   [Parameter(Mandatory)][string]$PrivateKeyFile,
   [string]$PublicBaseUrl,
   [string]$ImpersonateServiceAccount,
+  [switch]$AllowUnsigned,
   [switch]$DryRun
 )
 
@@ -83,6 +86,12 @@ try {
   if (-not $sidecar) { throw "No .sha256 sidecar at $origin$object.sha256" }
   if ((Get-Sha256 $download) -ne (Read-Sidecar $sidecar)) {
     throw 'The uploaded installer does not match its .sha256 sidecar.'
+  }
+  if ($AllowUnsigned) {
+    Write-Warning 'Not checking the installer''s Authenticode signature (-AllowUnsigned).'
+  } else {
+    Write-Step 'Checking its Authenticode signature'
+    & "$PSScriptRoot\verify_signatures.ps1" -Installer $download
   }
 
   Write-Step 'Signing'
