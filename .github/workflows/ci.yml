@@ -8,7 +8,9 @@
 # job of their own here, allowed to fail; it hit that crash and ran out its
 # time on every run, so it reported nothing and was removed. Linux has no
 # such crash and runs the whole suite, which is the only place the tests that
-# need a real Linux host (a login shell, a session of its own) run.
+# need a real Linux host (a login shell, a session of its own) run. The
+# native code is compiled by `windows installer` and `linux build`; macOS
+# compiles it in release.yml.
 name: CI
 
 on:
@@ -117,3 +119,36 @@ jobs:
             dist/windows/*-setup.exe
             dist/windows/*-setup.exe.sha256
           retention-days: 14
+
+  # The Linux app, built in debug the way `flutter run -d linux` builds it. The
+  # test job above never compiles the native code, so without this a change to
+  # the GTK runner or to the CEF fork's `common/` C++ first met a Linux
+  # compiler in release.yml, after it had landed on main. CEF is downloaded by
+  # the first CMake configure, as in release.yml. No tests run here.
+  linux-build:
+    name: linux build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Flutter's Linux desktop toolchain (release.yml's list, less what only
+      # build_appimage.sh needs).
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libstdc++-12-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Build
+        run: flutter build linux --debug

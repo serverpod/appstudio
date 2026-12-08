@@ -29,6 +29,15 @@ export 'ide_integration.dart';
 /// is replaced with the project's name when it is written.
 const kAgentsTemplateAsset = 'assets/AGENTS_template.md';
 
+/// The `.gitignore` entries a new project gets for App Studio's machine-local
+/// files; see [ProjectCreator.ignoreLocalAppStudioFiles].
+const kAppStudioGitignoreComment =
+    '# Serverpod App Studio: this machine\'s preview address and screenshots';
+const kAppStudioGitignoreLines = [
+  '.appstudio/preview.json',
+  '.appstudio/screenshots/',
+];
+
 /// The placeholder for the project's name in [kAgentsTemplateAsset].
 const kAgentsTemplateProjectName = 'projectname';
 
@@ -284,6 +293,7 @@ class ProjectCreator {
     await _configureFlutterAppForPreview(projectPath: projectPath, name: name);
     await recordProjectSettings(projectPath: projectPath, ides: ides);
     await applyAgentInstructions(projectPath, name: name);
+    await ignoreLocalAppStudioFiles(projectPath);
     return projectPath;
   }
 
@@ -313,6 +323,39 @@ class ProjectCreator {
         p.join(projectPath, 'AGENTS.md'),
       ).writeAsString(template.replaceAll(kAgentsTemplateProjectName, name));
     } catch (_) {
+      // Ignored — see above.
+    }
+  }
+
+  /// Adds App Studio's machine-local files to the project's `.gitignore`,
+  /// creating it if there is none: `preview.json`, which holds this run's
+  /// address and token, and the screenshots an agent takes.
+  ///
+  /// Not the whole `.appstudio` directory: `settings.json` beside them is
+  /// project state, meant to be committed so another machine reads the same
+  /// editors. Lines already present are not added twice.
+  ///
+  /// Never fails the creation, for the same reason as the two above.
+  @visibleForTesting
+  Future<void> ignoreLocalAppStudioFiles(String projectPath) async {
+    try {
+      final file = File(p.join(projectPath, '.gitignore'));
+      final existing = await file.exists() ? await file.readAsString() : '';
+      final present = existing.split(RegExp(r'\r?\n')).map((l) => l.trim());
+      final missing = kAppStudioGitignoreLines
+          .where((line) => !present.contains(line))
+          .toList();
+      if (missing.isEmpty) return;
+      final separator = existing.isEmpty
+          ? ''
+          : existing.endsWith('\n')
+          ? '\n'
+          : '\n\n';
+      await file.writeAsString(
+        '$existing$separator$kAppStudioGitignoreComment\n'
+        '${missing.join('\n')}\n',
+      );
+    } on FileSystemException {
       // Ignored — see above.
     }
   }

@@ -469,6 +469,20 @@ namespace webview_cef {
 				result(1, nullptr);
 			}
 		}
+		else if (name.compare("captureScreenshot") == 0) {
+			int browserId = int(webview_value_get_int(values));
+			// Answers with null rather than an error on failure: the platform
+			// layers map an error differently, and null is the same on all three.
+			m_handler->captureScreenshot(browserId, [=](const std::string& data) {
+				if (data.empty()) {
+					result(1, nullptr);
+					return;
+				}
+				WValue* response = webview_value_new_string(const_cast<char*>(data.c_str()));
+				result(1, response);
+				webview_value_unref(response);
+			});
+		}
 		else if (name.compare("openDevTools") == 0) {
 			int browserId = int(webview_value_get_int(values));
 			m_handler->openDevTools(browserId);

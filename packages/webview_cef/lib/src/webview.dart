@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -174,6 +175,21 @@ class WebViewController extends ValueNotifier<bool> {
     }
     assert(value);
     return _pluginChannel.invokeMethod('clearBrowsingData', [_browserId, origin]);
+  }
+
+  /// A PNG of what the page shows right now, at its size in CSS pixels (not
+  /// multiplied by the device pixel ratio) — DevTools `Page.captureScreenshot`. Null when the
+  /// webview is gone or the capture failed.
+  Future<Uint8List?> captureScreenshot() async {
+    if (_isDisposed || !value) {
+      return null;
+    }
+    final data = await _pluginChannel.invokeMethod<String>(
+        'captureScreenshot', _browserId);
+    if (data == null || data.isEmpty) {
+      return null;
+    }
+    return base64Decode(data);
   }
 
   Future<void> goForward() async {

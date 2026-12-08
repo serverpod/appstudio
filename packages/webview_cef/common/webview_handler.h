@@ -203,6 +203,11 @@ public:
     // service workers, Cache Storage, localStorage, IndexedDB and cookies.
     void clearBrowsingData(int browserId, const std::string& origin);
     void openDevTools(int browserId);
+    // PNG of what the page currently shows, at its size in CSS pixels, as
+    // base64 — DevTools Page.captureScreenshot. |callback| runs exactly once,
+    // with an empty string when there is no such browser or the capture
+    // failed.
+    void captureScreenshot(int browserId, std::function<void(const std::string&)> callback);
 
     void imeSetComposition(int browserId, std::string text);
     void imeCommitText(int browserId, std::string text);

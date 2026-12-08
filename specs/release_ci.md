@@ -39,8 +39,8 @@ This is the recommended answer to "upload when the version changes, or what?":
   make every build's bytes different, and published objects are immutable.
 - **Only commits that passed CI are released.** The workflow is chained to CI
   (`workflow_run`). "Passed" means the `macos-latest`, `windows-latest`
-  and `windows installer` jobs succeeded; Linux also needs `ubuntu-24.04`,
-  and only Linux waits on it. Release checks those jobs by name, so a job
+  and `windows installer` jobs succeeded; Linux also needs `ubuntu-24.04`
+  and `linux build`, and only Linux waits on them. Release checks those jobs by name, so a job
   added to CI later that is allowed to fail cannot block a release.
 
 So a release is:

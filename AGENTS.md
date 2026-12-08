@@ -1480,6 +1480,43 @@ install. Sparkle would also catch it, but later and less clearly.
 - **Clipboard:** off-screen browsers are not in the responder chain, so Chromium never turns ⌘X/C/V/A/Z into editing commands. They are translated to `CefFrame::Cut/Copy/Paste/…` (`WebviewHandler::sendEditCommand`). Every other ⌘ chord is left uncaptured so the app's menu bar wins.
 - **IME:** while a web input is focused, text keys go to the OS input method and come back as `imeCommitText`/`imeSetComposition`; only navigation/control keys are sent raw. Don't reattach the text input client while it is already active — that kills a live composition.
 
+### Screenshots for the user's AI agent
+
+An agent working on the open project can screenshot the preview without an
+MCP server: `PreviewScreenshotServer` (`preview/preview_screenshot_server.dart`)
+listens on `127.0.0.1` while a project is open, and the project's `AGENTS.md`
+says how to call it with `curl`.
+
+- **`<project>/.appstudio/preview.json` is the address**: `screenshotUrl`,
+  a random `token`, `pid` and `screenshotsDirectory`. Written through a temp
+  file and a rename on open, deleted on close, switch and quit — only while
+  it still holds our token, since another App Studio may have opened the
+  project since. A leftover after a crash names a port nothing answers.
+- **`POST /screenshot` with `Authorization: Bearer <token>`** (or
+  `?token=`) saves `.appstudio/screenshots/preview-<stamp>.png` and answers
+  `{path, width, height}`; `{error}` with 503 when there is no preview or the
+  app is still behind the loading overlay. Loopback and a token, because a web
+  page can send requests to localhost but cannot read the project's files; a
+  request carrying `Origin` (only browsers send one) is refused too.
+- **Plain TCP, not a Unix socket**: `curl` works the same on all three
+  platforms (`curl.exe` in PowerShell, where `curl` is `Invoke-WebRequest`),
+  and the afunix.sys crash is AF_UNIX-only — so its test is not tagged
+  `process`.
+- **The capture is CEF's, not the OS's**: DevTools `Page.captureScreenshot`
+  (`WebviewHandler::captureScreenshot`, `WebViewController.captureScreenshot`),
+  so it is the page at its size in CSS pixels (390×844 for the portrait
+  phone, measured; not ×2 on Retina — smaller images suit an agent), without
+  the phone frame, whatever covers the window. An OS screenshot needs Screen Recording
+  on macOS and is impossible on Wayland. The DevTools result arrives on an
+  observer that sees every method's result, so it waits for its own message
+  id and releases its registration on a later task.
+- **The pane offers the capture through `previewCaptureSlot`**, a global like
+  `appAnalytics`, rather than a parameter threaded through both layouts that
+  build it.
+- **New projects ignore `.appstudio/preview.json` and `.appstudio/screenshots/`**
+  (`ProjectCreator.ignoreLocalAppStudioFiles`) — not the whole directory:
+  `settings.json` is meant to be committed.
+
 ### Minimized preview — the compact window
 
 The header's minimize button (a `SegmentedIconButton` beside the view/theme
@@ -2394,6 +2431,9 @@ tool\windows\verify_signatures.ps1 [-Bundle <dir>] [-Installer <setup.exe>]
 - **Windows:** everything but the socket tests.
 - **`windows installer`:** the release build and the installer.
 - **Linux (`ubuntu-24.04`):** the full suite, socket tests included.
+- **`linux build`:** `flutter build linux --debug`, so the GTK runner and
+  the CEF fork's `common/` C++ meet a Linux compiler before they land. A
+  Linux release requires it too.
 
 The repository is public, so the GitHub API works without a token. It allows
 60 requests an hour, so poll sparingly; the Actions page in a browser does
