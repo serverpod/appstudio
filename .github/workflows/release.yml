@@ -110,9 +110,9 @@ jobs:
           # "cancelled" by running out its time — what the removed socket
           # canary did on every run.
           REQUIRED: macos-latest|windows-latest|windows installer
-          # Linux also needs its own test job; macOS and Windows do not wait
-          # on it.
-          REQUIRED_LINUX: ubuntu-24.04
+          # Linux also needs its own test and build jobs; macOS and Windows
+          # do not wait on them.
+          REQUIRED_LINUX: ubuntu-24.04|linux build
         run: |
           if [[ "$EVENT" == workflow_run ]]; then
             sha="$RUN_SHA" run="$RUN_ID"

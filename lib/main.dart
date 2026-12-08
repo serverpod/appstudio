@@ -18,6 +18,7 @@ import 'platform/windows/windows_roots.dart';
 import 'platform/windows_app_menu.dart';
 import 'preview/compact_dialog_yield.dart';
 import 'preview/preview_mode_controller.dart';
+import 'preview/preview_screenshot_server.dart';
 import 'process/dev_session_cleanup.dart';
 import 'process/serverpod_process.dart';
 import 'session/external_editors.dart';
@@ -81,6 +82,11 @@ Future<void> main() async {
   final cloud = CloudPublishController(toolchains: toolchains, session: session);
   final previewMode = PreviewModeController(window: CompactWindowChannel());
   final logView = LogViewController();
+  // Serves the open project's preview screenshots to the user's AI agent.
+  final previewScreenshots = PreviewScreenshotServer();
+  session.addListener(
+    () => unawaited(previewScreenshots.follow(session.projectPath)),
+  );
   // Linux: whether the AppImage is in the app menu. Read from disk in the
   // background; the menu item appears when it lands.
   final desktopIntegration = DesktopIntegrationController();
@@ -127,6 +133,7 @@ Future<void> main() async {
       cloud: cloud,
       updates: updates,
       previewMode: previewMode,
+      previewScreenshots: previewScreenshots,
       logView: logView,
       desktopIntegration: desktopIntegration,
       linuxUpdater: linuxUpdater,
@@ -147,6 +154,7 @@ class AppStudioApp extends StatefulWidget {
     required this.cloud,
     required this.updates,
     required this.previewMode,
+    required this.previewScreenshots,
     required this.logView,
     required this.desktopIntegration,
     this.linuxUpdater,
@@ -165,6 +173,7 @@ class AppStudioApp extends StatefulWidget {
   final CloudPublishController cloud;
   final UpdateController updates;
   final PreviewModeController previewMode;
+  final PreviewScreenshotServer previewScreenshots;
   final LogViewController logView;
   final DesktopIntegrationController desktopIntegration;
 
@@ -320,6 +329,12 @@ class _AppStudioAppState extends State<AppStudioApp> {
     if (_exiting) return AppExitResponse.exit;
     _exiting = true;
     try {
+      // Takes preview.json with it, so the agent is not left an address that
+      // nothing answers.
+      await widget.previewScreenshots.stop().timeout(
+        const Duration(seconds: 1),
+        onTimeout: () {},
+      );
       await teardownSession(
         process: widget.process,
         agent: widget.agent,

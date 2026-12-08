@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import '../preview/preview_cache_purge.dart';
 import '../preview/preview_device.dart';
 import '../preview/preview_hero_gradient.dart';
 import '../preview/preview_mode_controller.dart';
+import '../preview/preview_phase.dart';
+import '../preview/preview_screenshot_server.dart';
 import '../preview/preview_status_overlay.dart';
 import '../preview/registration_code_toast.dart';
 import '../preview/preview_surface_sync.dart';
@@ -125,8 +128,24 @@ class PreviewPaneState extends State<PreviewPane> {
     _lastViewMode = widget.mode.viewMode;
     _lastModeBrightness = widget.mode.previewBrightness;
     widget.mode.addListener(_onModeChanged);
+    previewCaptureSlot.attach(_capture);
     if (_shouldLoad) {
       unawaited(_ensureWebView());
+    }
+  }
+
+  /// What an agent's screenshot request captures (`PreviewScreenshotServer`):
+  /// the page itself, at its size in logical (CSS) pixels — 390×844 for the
+  /// portrait phone — not the phone frame around it. Nothing while the app is still loading behind the
+  /// overlay, which would capture a page the user cannot see.
+  Future<Uint8List?> _capture() async {
+    final controller = _controller;
+    if (controller == null || !controller.value) return null;
+    if (widget.process.phase.showsLoadingOverlay) return null;
+    try {
+      return await controller.captureScreenshot();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -451,6 +470,7 @@ class PreviewPaneState extends State<PreviewPane> {
 
   @override
   void dispose() {
+    previewCaptureSlot.detach(_capture);
     widget.process.removeListener(_onProcessChanged);
     widget.mode.removeListener(_onModeChanged);
     unawaited(_disposeController());

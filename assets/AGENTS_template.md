@@ -27,6 +27,21 @@ Keep the app inside `Serverpod App Studio`. Unless the user asks for it, NEVER:
 
 To show the user the app, tell them to look at the preview in `Serverpod App Studio`, or to open the project there if they have not. If the preview still shows the old app after a `hot_restart`, ask the user to press Hot Restart.
 
+## Screenshots of the preview
+
+To see the app as the user sees it in the preview, ask `Serverpod App Studio` for a screenshot:
+
+1. Read `.appstudio/preview.json` in the project's root folder. `Serverpod App Studio` writes it while the project is open, and deletes it when the project closes: no file means the project is not open there. `screenshotUrl` is where to send the request and `token` is its password. Both change every time the project opens, so read the file again before each screenshot.
+2. Send a POST with the token. On Windows, write `curl.exe`: in PowerShell, `curl` is a different command.
+
+   ```sh
+   curl -s -X POST -H "Authorization: Bearer <token>" <screenshotUrl>
+   ```
+
+3. The answer is JSON. `path` is the PNG it saved in `.appstudio/screenshots/`, with its `width` and `height` in pixels; open that file to look at it. An answer with `error` instead says why there is no screenshot, usually that the app is still starting.
+
+The screenshot shows the app at the size the user picked (phone or desktop), without the phone frame around it. `preview.json` and the screenshots are in `.gitignore`; delete screenshots you no longer need.
+
 ## Keep Serverpod up to date
 
 At the start of a session, compare `serverpod version` with the `serverpod` dependency in `projectname_server/pubspec.yaml`. If the CLI is newer, upgrade the project to the CLI's version with the `serverpod-upgrading` skill, then tell the user in a sentence or two. NEVER downgrade the project without asking first.

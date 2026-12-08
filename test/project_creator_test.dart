@@ -254,6 +254,67 @@ void main() {
     });
   });
 
+  group('ignoreLocalAppStudioFiles', () {
+    late Directory project;
+    late File gitignore;
+
+    setUp(() {
+      project = Directory.systemTemp.createTempSync('appstudio_creator_test');
+      gitignore = File(p.join(project.path, '.gitignore'));
+    });
+
+    tearDown(() {
+      if (project.existsSync()) project.deleteSync(recursive: true);
+    });
+
+    Future<ProjectCreator> creator() async =>
+        ProjectCreator(toolchains: await emptyToolchainController());
+
+    test('appends the entries after what is already there', () async {
+      gitignore.writeAsStringSync('build/\n.dart_tool/\n');
+
+      await (await creator()).ignoreLocalAppStudioFiles(project.path);
+
+      expect(
+        gitignore.readAsStringSync(),
+        'build/\n.dart_tool/\n\n$kAppStudioGitignoreComment\n'
+        '.appstudio/preview.json\n.appstudio/screenshots/\n',
+      );
+    });
+
+    test('creates the file when there is none', () async {
+      await (await creator()).ignoreLocalAppStudioFiles(project.path);
+
+      expect(
+        gitignore.readAsStringSync(),
+        '$kAppStudioGitignoreComment\n'
+        '.appstudio/preview.json\n.appstudio/screenshots/\n',
+      );
+    });
+
+    test('keeps settings.json committable', () async {
+      await (await creator()).ignoreLocalAppStudioFiles(project.path);
+
+      final lines = gitignore.readAsLinesSync();
+      expect(lines, isNot(contains('.appstudio/')));
+      expect(lines, isNot(contains('.appstudio')));
+    });
+
+    test('adds nothing twice', () async {
+      gitignore.writeAsStringSync('.appstudio/preview.json'); // no newline
+
+      final c = await creator();
+      await c.ignoreLocalAppStudioFiles(project.path);
+      await c.ignoreLocalAppStudioFiles(project.path);
+
+      expect(
+        gitignore.readAsStringSync(),
+        '.appstudio/preview.json\n\n$kAppStudioGitignoreComment\n'
+        '.appstudio/screenshots/\n',
+      );
+    });
+  });
+
   group('applyAgentInstructions', () {
     late Directory project;
 

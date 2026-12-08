@@ -577,6 +577,89 @@ void WebviewHandler::clearBrowsingData(int browserId, const std::string& origin)
             0, "Network.clearBrowserCache", nullptr);
 }
 
+namespace {
+
+void releaseRegistration(CefRefPtr<CefRegistration>) {}
+
+// One Page.captureScreenshot call. The result of a DevTools method arrives on
+// an observer, not on a callback, and the observer sees every method's result
+// — the cache clears above included — so it waits for its own message id and
+// then unregisters itself.
+class ScreenshotObserver : public CefDevToolsMessageObserver {
+public:
+    explicit ScreenshotObserver(std::function<void(const std::string&)> callback)
+        : callback_(std::move(callback)) {}
+
+    void start(CefRefPtr<CefBrowser> browser) {
+        // Registered before the call goes out, so the result cannot beat it.
+        registration_ = browser->GetHost()->AddDevToolsMessageObserver(this);
+        CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+        params->SetString("format", "png");
+        message_id_ = browser->GetHost()->ExecuteDevToolsMethod(
+                0, "Page.captureScreenshot", params);
+        if (message_id_ == 0) {
+            finish("");
+        }
+    }
+
+    void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser, int message_id,
+                                bool success, const void* result,
+                                size_t result_size) override {
+        if (message_id != message_id_ || !callback_) {
+            return;
+        }
+        std::string data;
+        if (success && result != nullptr) {
+            CefRefPtr<CefValue> value =
+                    CefParseJSON(result, result_size, JSON_PARSER_RFC);
+            if (value && value->GetType() == VTYPE_DICTIONARY) {
+                data = value->GetDictionary()->GetString("data").ToString();
+            }
+        }
+        finish(data);
+    }
+
+private:
+    void finish(const std::string& data) {
+        CefRefPtr<ScreenshotObserver> self(this);
+        auto callback = std::move(callback_);
+        callback_ = nullptr;
+        // The registration holds the last reference to this observer, and CEF
+        // is iterating its observers right now: let it go on a later task.
+        if (registration_) {
+            CefPostTask(TID_UI, base::BindOnce(&releaseRegistration, registration_));
+            registration_ = nullptr;
+        }
+        if (callback) {
+            callback(data);
+        }
+    }
+
+    std::function<void(const std::string&)> callback_;
+    CefRefPtr<CefRegistration> registration_;
+    int message_id_ = 0;
+
+    IMPLEMENT_REFCOUNTING(ScreenshotObserver);
+};
+
+}  // namespace
+
+void WebviewHandler::captureScreenshot(int browserId, std::function<void(const std::string&)> callback) {
+#ifndef OS_MAC
+    if (!CefCurrentlyOn(TID_UI)) {
+        CefPostTask(TID_UI, base::BindOnce(&WebviewHandler::captureScreenshot, this, browserId, callback));
+        return;
+    }
+#endif
+    auto it = browser_map_.find(browserId);
+    if (it == browser_map_.end() || !it->second.browser.get()) {
+        callback("");
+        return;
+    }
+    CefRefPtr<ScreenshotObserver> observer = new ScreenshotObserver(std::move(callback));
+    observer->start(it->second.browser);
+}
+
 void WebviewHandler::openDevTools(int browserId) {
     auto it = browser_map_.find(browserId);
     if (it != browser_map_.end()) {
