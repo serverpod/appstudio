@@ -7,15 +7,16 @@
 
 #include <webview_cef/webview_cef_plugin.h>
 
+#include "app_window.h"
 #include "flutter/generated_plugin_registrant.h"
 
-// kAppWindowSize and kMinAppWindowSize in widgetbook/host.dart. The minimum
-// is Windows' (flutter_window.cpp): 600 high fits a 1080p laptop screen at
-// 150%, which macOS's 720 does not. A tiling window manager ignores both.
-constexpr int kInitialWidth = 1280;
-constexpr int kInitialHeight = 800;
-constexpr int kMinWidth = 670;
-constexpr int kMinHeight = 600;
+// The window until Dart lays it out (app_window.cc): kStartWindowSize and
+// kStartWindowMinSize in lib/preview/project_window_geometry.dart. A tiling
+// window manager ignores both.
+constexpr int kInitialWidth = 720;
+constexpr int kInitialHeight = 480;
+constexpr int kMinWidth = 640;
+constexpr int kMinHeight = 440;
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -94,6 +95,7 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  app_window_register(view, window);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
