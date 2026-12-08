@@ -3,9 +3,9 @@ import 'package:appstudio/widgets/command_block.dart';
 import 'package:appstudio/widgets/determinate_progress.dart';
 import 'package:appstudio/widgets/error_banner.dart';
 import 'package:appstudio/widgets/settings_table.dart';
-import 'package:appstudio/widgets/toolbar_action_button.dart';
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:appstudio/widgets/panel_action_button.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 import 'package:widgetbook/widgetbook.dart';
 
 import '../host.dart';
@@ -95,7 +95,7 @@ final componentsFolder = WidgetbookFolder(
           builder: (_) => ComponentCanvas(
             child: Builder(
               builder: (context) {
-                final theme = ShadTheme.of(context);
+                final theme = UnaTheme.of(context);
                 return SettingsTable(
                   rows: [
                     SettingsTableRow(
@@ -130,7 +130,7 @@ final componentsFolder = WidgetbookFolder(
       ],
     ),
     WidgetbookComponent(
-      name: 'Toolbar action button',
+      name: 'Panel action button',
       useCases: [
         for (final (name, busy, failed, enabled) in [
           ('Idle', false, false, true),
@@ -141,10 +141,10 @@ final componentsFolder = WidgetbookFolder(
           WidgetbookUseCase(
             name: name,
             builder: (_) => ComponentCanvas(
-              width: null,
-              child: ToolbarActionButton(
+              width: 200,
+              child: PanelActionButton(
                 label: 'Full Restart',
-                icon: LucideIcons.rotateCcw,
+                icon: PhosphorIconsRegular.arrowsCounterClockwise,
                 tooltip: 'Full restart',
                 busy: busy,
                 failed: failed,

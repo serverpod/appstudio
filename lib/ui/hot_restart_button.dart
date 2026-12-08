@@ -1,13 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../platform/shortcut_hint.dart';
 import '../runner/runner_actions_view.dart';
-import '../widgets/toolbar_action_button.dart';
+import '../widgets/panel_action_button.dart';
 
-/// Toolbar button that recompiles and restarts the server process, then
+/// Side-panel button that recompiles and restarts the server process, then
 /// hot-restarts every Flutter app and hard-reloads the preview — the runner's
 /// `hotRestart`, also on ⌘R in the Server menu.
 ///
@@ -34,9 +34,9 @@ class HotRestartButton extends StatelessWidget {
         final failed = actions.failedAction == RunnerAction.hotRestart;
         final enabled = actions.canHotRestart && running == null;
 
-        return ToolbarActionButton(
+        return PanelActionButton(
           label: 'Hot Restart',
-          icon: LucideIcons.zap,
+          icon: PhosphorIconsRegular.lightning,
           busy: busy,
           // A failure the user asked for, rather than an action that was never
           // available: worth colouring, since the button otherwise looks like

@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:ui' show AppExitType;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../agent/agent_controller.dart';
 import '../process/serverpod_process.dart';
@@ -93,8 +93,9 @@ class WindowsAppMenuBar extends StatefulWidget {
   /// The app, under the menu strip.
   final Widget child;
 
-  /// True while the strip should not show — the compact preview. The
-  /// shortcuts stay live, as the macOS menu bar's do.
+  /// True while the strip should not show — the project window hides it
+  /// whenever its floating phone or tablet layout is up; the caller decides.
+  /// The shortcuts stay live, as the macOS menu bar's do.
   final bool Function()? stripHidden;
 
   /// Linux: whether App Studio is in the app menu, for Help → Add to
@@ -142,8 +143,7 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
       widget.logView,
       widget.themeController,
       widget.changes,
-    ])
-      ..addListener(_redraw);
+    ])..addListener(_redraw);
     _appsSignature = _signature();
     widget.process.log.addListener(_onLogChanged);
   }
@@ -158,8 +158,8 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
   }
 
   String _signature() => [
-        for (final app in widget.process.log.apps) '${app.id}\u0000${app.name}',
-      ].join('\u0001');
+    for (final app in widget.process.log.apps) '${app.id}\u0000${app.name}',
+  ].join('\u0001');
 
   void _onLogChanged() {
     final signature = _signature();
@@ -207,8 +207,8 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
 
   /// The same teardown the window's close button runs.
   void _exit() => unawaited(
-        ServicesBinding.instance.exitApplication(AppExitType.cancelable),
-      );
+    ServicesBinding.instance.exitApplication(AppExitType.cancelable),
+  );
 
   void _hotRestart() {
     if (_canHotRestart) unawaited(widget.process.hotRestart());
@@ -255,8 +255,7 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = UnaTheme.of(context).colorScheme;
     // The menus open in an overlay; the navigator's own is below this.
     return Overlay.wrap(
       child: Column(
@@ -267,26 +266,34 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
           if (widget.stripHidden?.call() ?? false)
             const SizedBox.shrink()
           else
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: scheme.background,
-                border: Border(bottom: BorderSide(color: scheme.border)),
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ShadMenubar(
-                  border: ShadBorder.none,
-                  radius: BorderRadius.zero,
-                  backgroundColor: scheme.background,
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  items: [
-                    _menu('File', _fileItems()),
-                    _menu('View', _viewItems()),
-                    _menu('Server', _serverItems()),
-                    _menu('Logs', _logsItems()),
-                    _menu('Help', _helpItems()),
-                  ],
-                ),
+            ColoredBox(
+              color: scheme.background,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    // A strip across the window, not a floating control: no
+                    // border, corners or shadow of its own.
+                    child: UnaMenubar(
+                      border: UnaBorder.none,
+                      borderRadius: BorderRadius.zero,
+                      stripShadows: const [],
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      items: [
+                        _menu('File', _fileItems()),
+                        _menu('View', _viewItems()),
+                        _menu('Server', _serverItems()),
+                        _menu('Logs', _logsItems()),
+                        _menu('Help', _helpItems()),
+                      ],
+                    ),
+                  ),
+                  const UnaDivider(margin: EdgeInsets.zero),
+                ],
               ),
             ),
           Expanded(child: widget.child),
@@ -296,50 +303,39 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
   }
 
   Widget _menu(String title, List<Widget> items) =>
-      ShadMenubarItem(items: items, child: Text(title));
+      UnaMenubarItem(items: items, child: Text(title));
 
-  static const _divider = ShadSeparator.horizontal(
-    margin: EdgeInsets.symmetric(vertical: 4),
-  );
+  static const _divider = UnaMenuDivider();
 
+  /// A command. A submenu shows its own caret; a shortcut is only drawn —
+  /// [_onKey] binds it.
   Widget _item(
     String label, {
     VoidCallback? onPressed,
     bool enabled = true,
     String? shortcut,
-    bool? checked,
     List<Widget> items = const [],
   }) {
-    final trailing = items.isNotEmpty
-        ? const Icon(LucideIcons.chevronRight, size: 16)
-        : shortcut == null
-            ? null
-            : Text(shortcut);
-    final child = Text(label);
-    if (checked == null) {
-      return ShadContextMenuItem(
-        enabled: enabled,
-        onPressed: onPressed,
-        trailing: trailing,
-        items: items,
-        child: child,
-      );
-    }
-    return checked
-        ? ShadContextMenuItem(
-            enabled: enabled,
-            onPressed: onPressed,
-            leading: const Icon(LucideIcons.check, size: 16),
-            trailing: trailing,
-            child: child,
-          )
-        : ShadContextMenuItem.inset(
-            enabled: enabled,
-            onPressed: onPressed,
-            trailing: trailing,
-            child: child,
-          );
+    return UnaMenuItem(
+      enabled: enabled,
+      onPressed: onPressed,
+      shortcut: shortcut == null ? null : UnaMenuShortcut.text(shortcut),
+      items: items,
+      child: Text(label),
+    );
   }
+
+  /// A choice of one [T] from [options], each a label, marked with a dot.
+  Widget _choice<T>({
+    required T value,
+    required ValueChanged<T> onChanged,
+    bool enabled = true,
+    required List<Widget> children,
+  }) => UnaMenuRadioGroup<T>(
+    value: value,
+    onChanged: enabled ? onChanged : null,
+    children: children,
+  );
 
   List<Widget> _fileItems() {
     final recents = widget.session.recents;
@@ -384,27 +380,26 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
   }
 
   List<Widget> _viewItems() {
-    final mode = widget.themeController.mode;
-    void set(ThemeMode m) => unawaited(widget.themeController.setMode(m));
+    void set(UnaThemeMode m) => unawaited(widget.themeController.setMode(m));
     return [
       _item(
         'Appearance',
         items: [
-          _item(
-            'Use System Appearance',
-            checked: mode == ThemeMode.system,
-            onPressed: () => set(ThemeMode.system),
-          ),
-          _divider,
-          _item(
-            'Light Mode',
-            checked: mode == ThemeMode.light,
-            onPressed: () => set(ThemeMode.light),
-          ),
-          _item(
-            'Dark Mode',
-            checked: mode == ThemeMode.dark,
-            onPressed: () => set(ThemeMode.dark),
+          _choice<UnaThemeMode>(
+            value: widget.themeController.mode,
+            onChanged: set,
+            children: const [
+              UnaMenuRadioItem(
+                value: UnaThemeMode.system,
+                child: Text('Use System Appearance'),
+              ),
+              _divider,
+              UnaMenuRadioItem(
+                value: UnaThemeMode.light,
+                child: Text('Light Mode'),
+              ),
+              UnaMenuRadioItem(value: UnaThemeMode.dark, child: Text('Dark Mode')),
+            ],
           ),
         ],
       ),
@@ -412,36 +407,35 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
   }
 
   List<Widget> _serverItems() => [
-        _item(
-          'Hot Restart',
-          shortcut: 'Ctrl+R',
-          enabled: _canHotRestart,
-          onPressed: _hotRestart,
-        ),
-        _item(
-          'Full Restart',
-          shortcut: 'Ctrl+Shift+R',
-          enabled: _canFullRestart,
-          onPressed: _fullRestart,
-        ),
-        _divider,
-        _item(
-          'Create and Apply Migrations',
-          shortcut: 'Ctrl+M',
-          enabled: _canMigrate,
-          onPressed: _migrate,
-        ),
-        _item(
-          'Create Repair Migration',
-          enabled: _canMigrate,
-          onPressed: widget.onCreateRepairMigration,
-        ),
-      ];
+    _item(
+      'Hot Restart',
+      shortcut: 'Ctrl+R',
+      enabled: _canHotRestart,
+      onPressed: _hotRestart,
+    ),
+    _item(
+      'Full Restart',
+      shortcut: 'Ctrl+Shift+R',
+      enabled: _canFullRestart,
+      onPressed: _fullRestart,
+    ),
+    _divider,
+    _item(
+      'Create and Apply Migrations',
+      shortcut: 'Ctrl+M',
+      enabled: _canMigrate,
+      onPressed: _migrate,
+    ),
+    _item(
+      'Create Repair Migration',
+      enabled: _canMigrate,
+      onPressed: widget.onCreateRepairMigration,
+    ),
+  ];
 
   List<Widget> _logsItems() {
     final logView = widget.logView;
     final open = _hasProject;
-    final tab = logView.tab;
     return [
       _item(
         logView.visible ? 'Hide Logs' : 'Show Logs',
@@ -450,30 +444,37 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
         onPressed: _toggleLogs,
       ),
       _divider,
-      _item(
-        'Server',
+      _choice<LeftPaneTab>(
+        value: logView.tab,
         enabled: open,
-        checked: tab == LeftPaneTab.server,
-        onPressed: () => logView.show(const ServerLogSource()),
+        onChanged: (tab) {
+          if (tab case LogTab(:final source)) logView.show(source);
+        },
+        children: [
+          const UnaMenuRadioItem<LeftPaneTab>(
+            value: LeftPaneTab.server,
+            child: Text('Server'),
+          ),
+          for (final app in widget.process.log.apps)
+            UnaMenuRadioItem<LeftPaneTab>(
+              value: LogTab(AppLogSource(app.id)),
+              child: Text(app.name),
+            ),
+        ],
       ),
-      for (final app in widget.process.log.apps)
-        _item(
-          app.name,
-          enabled: open,
-          checked: tab == LogTab(AppLogSource(app.id)),
-          onPressed: () => logView.show(AppLogSource(app.id)),
-        ),
       _divider,
       _item(
         'Log Level',
         enabled: open,
         items: [
-          for (final level in LogLevelFilter.values)
-            _item(
-              level.label,
-              checked: logView.level == level,
-              onPressed: () => logView.level = level,
-            ),
+          _choice<LogLevelFilter>(
+            value: logView.level,
+            onChanged: (level) => logView.level = level,
+            children: [
+              for (final level in LogLevelFilter.values)
+                UnaMenuRadioItem(value: level, child: Text(level.label)),
+            ],
+          ),
         ],
       ),
     ];
@@ -493,12 +494,11 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
         enabled: canCheck,
         onPressed: widget.onCheckForUpdates,
       ),
-      _item(
-        'Check for Updates Automatically',
+      UnaMenuCheckboxItem(
         enabled: canCheck,
-        checked: widget.automaticUpdatesEnabled(),
-        onPressed: () =>
-            widget.onSetAutomaticUpdates(!widget.automaticUpdatesEnabled()),
+        value: widget.automaticUpdatesEnabled(),
+        onChanged: widget.onSetAutomaticUpdates,
+        child: const Text('Check for Updates Automatically'),
       ),
       _divider,
       if (!widget.host.isLinux) ...[
@@ -509,19 +509,19 @@ class _WindowsAppMenuBarState extends State<WindowsAppMenuBar> {
       if (widget.host.isLinux)
         ...switch (widget.desktopIntegrationStatus?.call()) {
           DesktopIntegrationStatus.notAdded => [
-              _item(
-                'Add to Applications...',
-                onPressed: widget.onAddToApplications,
-              ),
-              _divider,
-            ],
+            _item(
+              'Add to Applications...',
+              onPressed: widget.onAddToApplications,
+            ),
+            _divider,
+          ],
           DesktopIntegrationStatus.addedByAppStudio => [
-              _item(
-                'Remove from Applications...',
-                onPressed: widget.onRemoveFromApplications,
-              ),
-              _divider,
-            ],
+            _item(
+              'Remove from Applications...',
+              onPressed: widget.onRemoveFromApplications,
+            ),
+            _divider,
+          ],
           _ => const <Widget>[],
         },
       _item('About App Studio', onPressed: widget.onAbout),

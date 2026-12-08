@@ -1,17 +1,24 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../session/external_editors_view.dart';
-import '../theme/app_theme.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/dialog_body.dart';
 
 /// Set once the user ticks "Don't show this again".
 const _kDismissedKey = 'project.started_notice_dismissed';
 
 /// Screenshot of Cursor's MCP toggles, shown with the tip below.
 const _kCursorSetupImage = 'assets/cursor-setup.png';
+
+/// Wider than the default so the Cursor screenshot is legible rather than
+/// thumbnail-sized, and the checkbox and buttons spread across the actions row
+/// (`max` is what lets `spaceBetween` push them apart).
+const _kDialogStyle = UnaDialogTheme(
+  constraints: BoxConstraints(maxWidth: 520),
+  actionsMainAxisSize: MainAxisSize.max,
+  actionsMainAxisAlignment: MainAxisAlignment.spaceBetween,
+);
 
 /// What the user did with the notice.
 @immutable
@@ -93,44 +100,37 @@ class _ProjectStartedDialogState extends State<ProjectStartedDialog> {
   Widget build(BuildContext context) {
     final editor = widget.editor;
 
-    return ShadDialog.alert(
-      // Wider than the default so the Cursor screenshot below is legible
-      // rather than thumbnail-sized.
-      constraints: const BoxConstraints(maxWidth: 520),
+    return UnaDialog.alert(
+      style: _kDialogStyle,
       title: const Text('Your project has started'),
       description: Text(
         'Open the project in ${editor?.label ?? 'your editor'} to start '
         'building. Your app will be updated here in real time.',
       ),
-      actionsMainAxisSize: MainAxisSize.max,
-      actionsMainAxisAlignment: MainAxisAlignment.spaceBetween,
       actions: [
         // Flexible so the row cannot overflow: this one carries two buttons,
         // and the wider of them is named after whatever editor turns up.
         Flexible(
-          child: ShadCheckbox(
+          child: UnaCheckbox(
             value: _dontShowAgain,
             onChanged: (v) => setState(() => _dontShowAgain = v),
-            label: Text("Don't show this again", style: kWeightMedium),
+            label: const Text("Don't show this again"),
           ),
         ),
-        Row(
+        UnaRow(
+          gap: GapSize.sm,
           mainAxisSize: MainAxisSize.min,
           children: [
-            ShadButton.outline(onPressed: _close, child: const Text('Dismiss')),
-            if (editor != null) ...[
-              const ShadGap(2),
-              ShadButton(
+            UnaButton.outline(onPressed: _close, child: const Text('Dismiss')),
+            if (editor != null)
+              UnaButton(
                 onPressed: () => _close(open: editor),
                 child: Text('Open in ${editor.label}'),
               ),
-            ],
           ],
         ),
       ],
-      child: DialogBody(
-        child: editor?.id == 'cursor' ? const _CursorMcpTip() : null,
-      ),
+      child: editor?.id == 'cursor' ? const _CursorMcpTip() : null,
     );
   }
 }
@@ -144,16 +144,16 @@ class _CursorMcpTip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
 
-    return ShadAlert(
-      icon: const Icon(LucideIcons.lightbulb),
+    return UnaAlert(
+      icon: const PhosphorIcon(PhosphorIconsRegular.lightbulb),
       description: const Text(
         'To get the best experience, enable the Serverpod and Dart MCP '
         'servers in Cursor.',
       ),
       bottom: Padding(
-        padding: const EdgeInsets.only(top: 12),
+        padding: EdgeInsets.only(top: theme.layoutTheme.gap(GapSize.md)),
         child: ClipRRect(
           borderRadius: theme.radii.md,
           child: Image.asset(

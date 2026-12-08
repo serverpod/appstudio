@@ -183,6 +183,34 @@ void main() {
       expect(log.app('a')!.lines, ['second']);
     });
 
+    test('latestRunnerError takes the runner’s newest error since a time', () {
+      RunnerLogRecord record(String message, RunnerLogLevel level, int hour) =>
+          RunnerLogRecord(
+            time: DateTime.utc(2026, 1, 1, hour),
+            level: level,
+            message: message,
+          );
+      final log = RunnerLog()
+        ..applyEvent(ServerLogEvent(record('old', RunnerLogLevel.error, 10)))
+        ..applyEvent(ServerLogEvent(record('port', RunnerLogLevel.error, 12)))
+        ..applyEvent(ServerLogEvent(record('bye', RunnerLogLevel.info, 13)))
+        // App Studio's own records say that it failed, not why.
+        ..addLocal(
+          'exit code 1',
+          level: RunnerLogLevel.error,
+          time: DateTime.utc(2026, 1, 1, 14),
+        );
+
+      expect(
+        log.latestRunnerError(since: DateTime.utc(2026, 1, 1, 11))?.message,
+        'port',
+      );
+      expect(
+        log.latestRunnerError(since: DateTime.utc(2026, 1, 1, 12, 30)),
+        isNull,
+      );
+    });
+
     test('records merge by time', () {
       final log = RunnerLog()
         ..applySnapshot(snapshot())

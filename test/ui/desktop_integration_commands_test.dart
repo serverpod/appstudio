@@ -5,8 +5,10 @@ import 'package:appstudio/platform/linux/desktop_integration.dart';
 import 'package:appstudio/ui/desktop_integration_commands.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/una_test_app.dart';
 
 /// The preference behind "Don't ask again" is a one-way door, so both
 /// directions are pinned: what sets it, and what must not.
@@ -29,9 +31,9 @@ void main() {
     Future<void> Function(BuildContext) command,
   ) async {
     await tester.pumpWidget(
-      ShadApp(
-        home: Builder(
-          builder: (context) => ShadButton(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () => command(context),
             child: const Text('go'),
           ),

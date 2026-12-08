@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../platform/shortcut_hint.dart';
 import '../process/full_restart_view.dart';
-import '../widgets/toolbar_action_button.dart';
+import '../widgets/panel_action_button.dart';
 
-/// Toolbar button that stops the server and starts it again.
+/// Side-panel button that stops the server and starts it again.
 ///
 /// Replaces the separate Start and Stop icons. They were two controls for one
 /// question — "give me a fresh server" — and the pair invited the state that
@@ -28,9 +28,9 @@ class FullRestartButton extends StatelessWidget {
       builder: (context, _) {
         final busy = process.isTransitioning;
 
-        return ToolbarActionButton(
+        return PanelActionButton(
           label: 'Full Restart',
-          icon: LucideIcons.refreshCcwDot,
+          icon: PhosphorIconsRegular.arrowsCounterClockwise,
           busy: busy,
           tooltip: busy
               ? 'Restarting the server…'

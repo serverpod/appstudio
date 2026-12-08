@@ -1,8 +1,11 @@
 import 'package:appstudio/platform/linux/app_version.dart';
 import 'package:appstudio/ui/add_to_applications_dialog.dart';
+import 'package:appstudio/widgets/app_dialog.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../support/una_test_app.dart';
 
 void main() {
   /// Opens the dialog over a page. The returned function gives what it
@@ -16,11 +19,11 @@ void main() {
     AddToApplicationsAnswer? answer;
     var popped = false;
     await tester.pumpWidget(
-      ShadApp(
-        home: Builder(
-          builder: (context) => ShadButton(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () async {
-              answer = await showShadDialog<AddToApplicationsAnswer>(
+              answer = await showAppDialog<AddToApplicationsAnswer>(
                 context: context,
                 builder: (_) => AddToApplicationsDialog(
                   onAdd: onAdd,
@@ -111,11 +114,11 @@ void main() {
   Future<Object? Function()> show(WidgetTester tester, Widget dialog) async {
     Object? answer;
     await tester.pumpWidget(
-      ShadApp(
-        home: Builder(
-          builder: (context) => ShadButton(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () async {
-              answer = await showShadDialog<Object>(
+              answer = await showAppDialog<Object>(
                 context: context,
                 builder: (_) => dialog,
               );

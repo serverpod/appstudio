@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../theme/app_theme.dart';
 
@@ -25,41 +25,43 @@ class _CommandBlockState extends State<CommandBlock> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    return ShadCard(
-      backgroundColor: theme.colorScheme.muted,
-      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-      child: Row(
-        // Top, so with several lines the copy button stays in the corner
-        // rather than drifting to the middle.
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Padding(
-              // Centres a single line on the button beside it.
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: SelectableText(
-                widget.command,
-                // `small` is `leading-none`: fine for one line, cramped for
-                // two. Commands wrap onto several lines, so give them room.
-                style: theme.textTheme.small.copyWith(
-                  fontFamily: kMonoFont,
-                  height: 1.7,
-                ),
-              ),
+    final theme = UnaTheme.of(context);
+    final gap = theme.layoutTheme.gap;
+    return UnaCard(
+      style: UnaCardTheme(
+        backgroundColor: theme.colorScheme.muted,
+        padding: EdgeInsetsDirectional.fromSTEB(
+          gap(GapSize.md),
+          gap(GapSize.xs),
+          gap(GapSize.xs),
+          gap(GapSize.xs),
+        ),
+      ),
+      // The card's trailing sits at the top, so with several lines the copy
+      // button stays in the corner rather than drifting to the middle.
+      trailing: UnaIconButton.ghost(
+        size: UnaButtonSize.sm,
+        icon: PhosphorIcon(
+          _copied ? PhosphorIconsRegular.check : PhosphorIconsRegular.copy,
+        ),
+        semanticLabel: 'Copy',
+        tooltip: _copied ? 'Copied' : 'Copy',
+        onPressed: _copy,
+      ),
+      child: Padding(
+        // Centres a single line on the button beside it.
+        padding: EdgeInsets.symmetric(vertical: gap(GapSize.xs)),
+        child: UnaSelectionArea(
+          child: Text(
+            widget.command,
+            style: theme.textTheme.small.copyWith(
+              fontFamily: kMonoFont,
+              color: theme.colorScheme.foreground,
+              // Commands wrap onto several lines, so give them room.
+              height: 1.6,
             ),
           ),
-          ShadTooltip(
-            builder: (context) => Text(_copied ? 'Copied' : 'Copy'),
-            child: ShadIconButton.ghost(
-              icon: Icon(
-                _copied ? LucideIcons.check : LucideIcons.copy,
-                size: 14,
-              ),
-              onPressed: _copy,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

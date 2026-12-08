@@ -1,13 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../platform/system_requirements.dart';
-import '../theme/app_theme.dart';
 import '../util/quit_app.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/dialog_body.dart';
 import 'landing_scaffold.dart';
 
 /// The whole screen at launch on a computer below App Studio's requirements,
@@ -17,8 +15,7 @@ import 'landing_scaffold.dart';
 /// and someone whose computer cannot run a project should hear that first.
 /// Like the setup screen it owns the window — the start page's New Project
 /// and Open Project have no business being reachable behind the question —
-/// and its body is the landing backdrop alone, with the question a dialog
-/// over it.
+/// and its body is the app's name alone, with the question a dialog over it.
 class SystemRequirementsScreen extends StatefulWidget {
   const SystemRequirementsScreen({super.key, required this.requirements});
 
@@ -62,8 +59,9 @@ class _SystemRequirementsScreenState extends State<SystemRequirementsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      const LandingScaffold(child: SizedBox.expand());
+  Widget build(BuildContext context) => const LandingScaffold(
+    child: Align(alignment: Alignment.topLeft, child: AppTitle()),
+  );
 }
 
 /// Says the computer is below the requirements, by how much, and offers Try
@@ -83,69 +81,51 @@ class SystemRequirementsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final muted = theme.textTheme.muted;
-    const cell = EdgeInsets.only(right: 24, bottom: 6);
+    final theme = UnaTheme.of(context);
 
     return PopScope(
       canPop: false,
-      child: ShadDialog.alert(
+      child: UnaDialog.alert(
         title: const Text('App Studio is unlikely to run on this computer'),
         description: const Text(
           'App Studio runs a server, a database and your app side by side, '
           'and needs more than this computer has:',
         ),
         actions: [
-          ShadButton.outline(
+          UnaButton.outline(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Try Anyway'),
           ),
           // On the right, where the default answer goes: on a computer this
           // far short, leaving is the one more likely to be right.
-          ShadButton(onPressed: onQuit, child: const Text('Quit')),
+          UnaButton(onPressed: onQuit, child: const Text('Quit')),
         ],
-        child: DialogBody(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Table(
-                defaultColumnWidth: const IntrinsicColumnWidth(),
-                // The figure is set heavier than its labels, with its own
-                // line height: on a shared baseline it does not sit high.
-                defaultVerticalAlignment: TableCellVerticalAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  for (final shortfall in shortfalls)
-                    TableRow(
-                      children: [
-                        Padding(
-                          padding: cell,
-                          child: Text(shortfall.label, style: muted),
-                        ),
-                        Padding(
-                          padding: cell,
-                          child: Text(
-                            shortfall.foundText,
-                            style: theme.textTheme.small.medium,
-                          ),
-                        ),
-                        Padding(
-                          padding: cell.copyWith(right: 0),
-                          child: Text(shortfall.neededText, style: muted),
-                        ),
-                      ],
+        child: UnaColumn(
+          gap: GapSize.md,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            UnaListSection(
+              children: [
+                for (final shortfall in shortfalls)
+                  UnaListTile(
+                    title: Text(shortfall.label),
+                    subtitle: Text(shortfall.neededText),
+                    trailing: Text(
+                      shortfall.foundText,
+                      style: theme.textTheme.p.copyWith(
+                        color: theme.colorScheme.foreground,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'You can try anyway, but projects may be very slow to start, '
-                'or may not start at all.',
-                style: muted,
-              ),
-            ],
-          ),
+                  ),
+              ],
+            ),
+            const Text(
+              'You can try anyway, but projects may be very slow to start, '
+              'or may not start at all.',
+            ),
+          ],
         ),
       ),
     );

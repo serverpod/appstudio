@@ -1,9 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../theme/app_theme.dart';
 
-/// Bold caption above a form field.
+/// Caption above a form field.
 class FieldLabel extends StatelessWidget {
   const FieldLabel(this.text, {super.key});
 
@@ -11,7 +11,12 @@ class FieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    return Text(text, style: theme.textTheme.small.semibold);
+    final theme = UnaTheme.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.small.medium.copyWith(
+        color: theme.colorScheme.foreground,
+      ),
+    );
   }
 }

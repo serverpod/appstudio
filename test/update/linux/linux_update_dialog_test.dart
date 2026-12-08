@@ -4,9 +4,12 @@ import 'package:appstudio/platform/linux/app_version.dart';
 import 'package:appstudio/update/linux/appcast.dart';
 import 'package:appstudio/update/linux/linux_update_dialog.dart';
 import 'package:appstudio/update/linux/update_signals.dart';
+import 'package:appstudio/widgets/app_dialog.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../../support/una_test_app.dart';
 
 final update = AppcastItem(
   version: const AppVersion('0.4.2', 26),
@@ -22,11 +25,11 @@ void main() {
   Future<bool Function()> open(WidgetTester tester, Widget dialog) async {
     var closed = false;
     await tester.pumpWidget(
-      ShadApp(
-        home: Builder(
-          builder: (context) => ShadButton(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () async {
-              await showShadDialog<void>(
+              await showAppDialog<void>(
                 context: context,
                 builder: (_) => dialog,
               );
@@ -174,10 +177,11 @@ void main() {
     progress(1000, 1000);
     await tester.pump();
     expect(find.text('Installing App Studio 0.4.2'), findsOneWidget);
-    final cancel = tester.widget<ShadButton>(
-      find.widgetWithText(ShadButton, 'Cancel'),
+    final cancel = tester.widget<UnaButton>(
+      find.widgetWithText(UnaButton, 'Cancel'),
     );
-    expect(cancel.enabled, isFalse);
+    // Dimmed: una draws a button with no handler disabled.
+    expect(cancel.onPressed, isNull);
 
     // The app quits from here; finish so the test does not leak a future.
     done.complete(true);

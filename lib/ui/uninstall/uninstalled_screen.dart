@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
-import '../../theme/app_theme.dart';
 import '../../uninstall/uninstall_result.dart';
 import '../landing_scaffold.dart';
 
@@ -13,95 +12,77 @@ import '../landing_scaffold.dart';
 /// removed. A screen that only tells the truth is better than one that looks
 /// operable and is not.
 ///
-/// On the landing backdrop, like the start page and the setup screen: with no
+/// In the same plain window as the start page and the setup screen: with no
 /// project, no toolchain and no session, this is the app back at its own front
-/// door — and the branded gradient is the one surface here that does not
-/// depend on anything that was just deleted.
+/// door.
 class UninstalledScreen extends StatelessWidget {
   const UninstalledScreen({super.key, required this.result});
 
   final UninstallResult result;
 
   @override
-  Widget build(BuildContext context) =>
-      LandingScaffold(child: _UninstalledContent(result: result));
-}
-
-/// Split out so it builds *beneath* [LandingScaffold] and reads the landing
-/// theme rather than the app's. Every colour here is set explicitly for the
-/// same reason it is on the start page: a text role with no colour of its own
-/// falls through to the `DefaultTextStyle` `ShadApp` installed from the app
-/// theme, which follows the system's light/dark setting — and would put black
-/// text on the gradient.
-class _UninstalledContent extends StatelessWidget {
-  const _UninstalledContent({required this.result});
-
-  final UninstallResult result;
-
-  @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
+    final clean = result.isClean;
 
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                result.isClean ? LucideIcons.circleCheck : LucideIcons.info,
-                size: 40,
-                color: result.isClean ? scheme.foreground : scheme.warning,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                result.isClean
-                    ? 'App Studio has been uninstalled'
-                    : 'App Studio has been mostly uninstalled',
-                style: theme.textTheme.h4.copyWith(color: scheme.foreground),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                result.isClean
-                    ? 'All supporting files have been deleted. You can now '
-                        'safely $removeAppNow.'
-                    : 'Most supporting files have been deleted. You can now '
-                        'safely $removeAppNow.',
-                style: theme.textTheme.muted.copyWith(
-                  color: scheme.mutedForeground,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              // Never claim a clean uninstall that did not happen — someone
-              // deleting an app for privacy reasons deserves to know what is
-              // still on their disk.
-              if (!result.isClean) ...[
-                const SizedBox(height: 16),
-                Text(
-                  'These steps did not complete:',
-                  style: theme.textTheme.small.copyWith(
-                    color: scheme.foreground,
+    return LandingScaffold(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const AppTitle(),
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                child: UnaEmpty(
+                  icon: PhosphorIcon(
+                    clean
+                        ? PhosphorIconsRegular.checkCircle
+                        : PhosphorIconsRegular.info,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 4),
-                for (final failure in result.failures)
-                  Text(
-                    '• $failure',
-                    style: theme.textTheme.muted.copyWith(
-                      fontSize: 11,
-                      color: scheme.mutedForeground,
-                    ),
-                    textAlign: TextAlign.center,
+                  iconColor: clean ? scheme.success : scheme.warning,
+                  title: Text(
+                    clean
+                        ? 'App Studio has been uninstalled'
+                        : 'App Studio has been mostly uninstalled',
                   ),
-              ],
-            ],
+                  description: UnaColumn(
+                    gap: GapSize.sm,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        clean
+                            ? 'All supporting files have been deleted. You can '
+                                  'now safely $removeAppNow.'
+                            : 'Most supporting files have been deleted. You '
+                                  'can now safely $removeAppNow.',
+                        textAlign: TextAlign.center,
+                      ),
+                      // Never claim a clean uninstall that did not happen —
+                      // someone deleting an app for privacy reasons deserves
+                      // to know what is still on their disk.
+                      if (!clean)
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'These steps did not complete:',
+                              style: theme.textTheme.small.copyWith(
+                                color: scheme.foreground,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            for (final failure in result.failures)
+                              Text('• $failure', textAlign: TextAlign.center),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -110,7 +91,7 @@ class _UninstalledContent extends StatelessWidget {
 /// Shown while the uninstall runs. Brief, but the teardown can take a few
 /// seconds and a frozen IDE would read as a hang.
 ///
-/// On the same backdrop as [UninstalledScreen], which it hands straight over
+/// In the same window as [UninstalledScreen], which it hands straight over
 /// to: two treatments across one uninstall would read as the window being
 /// replaced twice.
 class UninstallingScreen extends StatelessWidget {
@@ -118,21 +99,18 @@ class UninstallingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = UnaTheme.of(context);
     return LandingScaffold(
-      // Built under the scaffold, so it is the landing theme being read here
-      // and the colour is white rather than the app's foreground.
-      child: Builder(
-        builder: (context) {
-          final theme = ShadTheme.of(context);
-          return Center(
-            child: Text(
-              'Uninstalling…',
-              style: theme.textTheme.muted.copyWith(
-                color: theme.colorScheme.foreground,
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const AppTitle(),
+          Expanded(
+            child: Center(
+              child: Text('Uninstalling…', style: theme.textTheme.muted),
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
   }

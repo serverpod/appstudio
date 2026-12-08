@@ -26,6 +26,51 @@ String runnerManifestPath(String serverDir) =>
 String runnerLogPath(String serverDir) =>
     p.join(runnerToolDir(serverDir), 'runner.log');
 
+/// The last error the runner with [pid] wrote to `runner.log`, or null.
+///
+/// For a runner that died before App Studio could attach: `serverpod runner
+/// start` then exits 1, and the only record of why is this file. Each run
+/// opens with `--- serverpod runner <pid> started ---` (the CLI's
+/// `runnerLogStartLine`) and its own entries are `<time> [LEVEL] message`, one
+/// per line — unlike the CLI's stdout, which wraps them to the terminal.
+/// Only the tail is read: the file grows to 8 MB before it rotates, and a run
+/// that failed at startup wrote a few lines at most.
+Future<String?> runnerStartupError(
+  String serverDir, {
+  required int pid,
+  int tailBytes = 64 * 1024,
+}) async {
+  final String tail;
+  try {
+    final file = await File(runnerLogPath(serverDir)).open();
+    try {
+      final length = await file.length();
+      final start = length > tailBytes ? length - tailBytes : 0;
+      await file.setPosition(start);
+      tail = utf8.decode(await file.read(length - start), allowMalformed: true);
+    } finally {
+      await file.close();
+    }
+  } on FileSystemException {
+    return null;
+  }
+  final marker = tail.lastIndexOf('--- serverpod runner $pid started ---');
+  if (marker < 0) return null;
+  // Up to the next run's marker, should a later runner have logged since.
+  final next = tail.indexOf('--- serverpod runner ', marker + 1);
+  final run = tail.substring(marker, next < 0 ? tail.length : next);
+  String? found;
+  for (final line in const LineSplitter().convert(run)) {
+    if (_runnerLogError.firstMatch(line) case final match?) {
+      final message = match[1]!.trim();
+      if (message.isNotEmpty) found = message;
+    }
+  }
+  return found;
+}
+
+final _runnerLogError = RegExp(r'^\S+ \[(?:ERROR|FATAL)\] (.*)$');
+
 const _tuiSocketName = 'tui.sock';
 
 /// `sockaddr_un.sun_path`, NUL included: 104 bytes on macOS, 108 on Linux and

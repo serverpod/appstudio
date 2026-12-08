@@ -7,8 +7,10 @@ import 'package:appstudio/update/linux/linux_updater.dart';
 import 'package:appstudio/widgets/nothing_pushed.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/una_test_app.dart';
 
 AppcastItem build(int build) => AppcastItem(
   version: AppVersion('0.4.$build', build),
@@ -34,10 +36,10 @@ void main() {
     Future<void> Function(BuildContext) command,
   ) async {
     await tester.pumpWidget(
-      ShadApp(
+      testApp(
         navigatorKey: navigator,
-        home: Builder(
-          builder: (context) => ShadButton(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () => command(context),
             child: const Text('go'),
           ),

@@ -1,18 +1,24 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../process/project_ready_view.dart';
-import '../theme/app_theme.dart';
 import '../util/open_url.dart';
 import '../util/prompt_generator.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/dialog_body.dart';
 
 /// Set once the user ticks "Don't show this again".
 const _kDismissedKey = 'project.startup_notice_dismissed';
+
+/// The checkbox at the start of the actions row and the buttons at its end.
+/// The row defaults to `min`/`end`, which would park the checkbox next to the
+/// buttons; `max` is what lets `spaceBetween` push them apart.
+const _kActionsSpread = UnaDialogTheme(
+  actionsMainAxisSize: MainAxisSize.max,
+  actionsMainAxisAlignment: MainAxisAlignment.spaceBetween,
+);
 
 /// Explains the first-start wait, unless the user has turned the notice off.
 ///
@@ -95,16 +101,15 @@ class _ProjectStartupDialogState extends State<ProjectStartupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // The alert variant, not the primary one: its theme carries no
-    // `closeIconData`, so there is no X in the corner — which is right for a
-    // notice you acknowledge rather than dismiss. The copy goes in
-    // `description` so it picks up shad's body role (`style.body` over
-    // `textTheme.muted`) instead of a label style.
-    return ShadDialog.alert(
+    // The alert variant: no X in the corner, which is right for a notice you
+    // acknowledge rather than dismiss. The copy goes in `description`, the
+    // dialog's body role.
+    return UnaDialog.alert(
       title: const Text('Starting your project'),
-      description: const Column(
+      description: const UnaColumn(
+        gap: GapSize.sm,
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 8,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             'App Studio is building your server and app and starting them '
@@ -116,41 +121,37 @@ class _ProjectStartupDialogState extends State<ProjectStartupDialog> {
           ),
         ],
       ),
-      // The row defaults to `min`/`end`, which would park the checkbox next to
-      // the button; `max` is what lets `spaceBetween` push them apart.
-      actionsMainAxisSize: MainAxisSize.max,
-      actionsMainAxisAlignment: MainAxisAlignment.spaceBetween,
+      style: _kActionsSpread,
       actions: [
         // Flexible, as in the started notice: with two buttons beside it the
         // row can run out of room, and the checkbox is the part that can wrap.
         Flexible(
-          child: ShadCheckbox(
+          child: UnaCheckbox(
             value: _dontShowAgain,
             onChanged: (v) => setState(() => _dontShowAgain = v),
-            label: Text("Don't show this again", style: kWeightMedium),
+            label: const Text("Don't show this again"),
           ),
         ),
         // The two buttons travel together: three children under
         // `spaceBetween` would strand the first one mid-row.
-        Row(
+        UnaRow(
+          gap: GapSize.sm,
           mainAxisSize: MainAxisSize.min,
-          spacing: 8,
           children: [
             // Opens the browser and leaves the notice up: the wait it describes
             // is not over, and it still closes itself when the project starts.
-            ShadButton.outline(
+            UnaButton.outline(
               onPressed: () => unawaited(widget.openLink(kPromptGeneratorUrl)),
-              trailing: const Icon(LucideIcons.arrowUpRight, size: 16),
+              trailing: const PhosphorIcon(PhosphorIconsRegular.arrowUpRight),
               child: const Text('Prompt Generator'),
             ),
-            ShadButton(
+            UnaButton(
               onPressed: () => Navigator.of(context).pop(_dontShowAgain),
               child: const Text('Dismiss'),
             ),
           ],
         ),
       ],
-      child: const DialogBody(),
     );
   }
 }

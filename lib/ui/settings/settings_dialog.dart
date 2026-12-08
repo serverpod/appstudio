@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../feature_flags.dart';
 import '../../util/byte_format.dart';
@@ -8,7 +8,6 @@ import 'providers_view.dart';
 import '../toolchain/manage_tools_pane.dart';
 import 'providers_settings_pane.dart';
 import '../../widgets/app_dialog.dart';
-import '../../widgets/dialog_body.dart';
 
 /// Which pane to open on.
 enum SettingsTab { providers, tools }
@@ -19,7 +18,11 @@ const _kDialogWidth = 580.0;
 /// made the window jump every time a tab changed, a provider was added or a
 /// tool finished installing. A steady frame with whitespace under a short pane
 /// is the cheaper trade.
-const _kPaneHeight = 460.0;
+///
+/// Sized so the dialog fits comfortably over a project window. The dialog
+/// does not scroll as a whole: in a shorter window — Settings can open over
+/// the start page — the pane is given less than this and scrolls inside.
+const _kPaneHeight = 360.0;
 
 Future<void> showSettingsDialog(
   BuildContext context, {
@@ -64,8 +67,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
   /// caller is coerced rather than trusted: the App menu's Settings item still
   /// asks for Providers, and that pane would otherwise sit on its
   /// "waiting for the agent" spinner forever.
-  late SettingsTab _tab =
-      kOpenCodeAgentEnabled ? widget.initialTab : SettingsTab.tools;
+  late SettingsTab _tab = kOpenCodeAgentEnabled
+      ? widget.initialTab
+      : SettingsTab.tools;
 
   @override
   Widget build(BuildContext context) {
@@ -80,50 +84,56 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   Widget _build(BuildContext context) {
     final installing = widget.toolchains.isInstalling;
+    final padding =
+        UnaTheme.of(context).alertDialogTheme.padding
+            ?.resolve(Directionality.of(context))
+            .horizontal ??
+        48;
 
-    // The alert variant, whose theme carries no `closeIconData` — Done is the
-    // way out, and during an install it is the only one, since closing would
-    // leave a download running with nowhere to report.
-    return ShadDialog.alert(
+    // The alert variant, with no close X — Done is the way out, and during an
+    // install it is the only one, since closing would leave a download running
+    // with nowhere to report.
+    return UnaDialog.alert(
       title: const Text('Settings'),
+      // Not scrolled as a whole: the panes scroll inside, and a dialog short
+      // of room hands the pane box less height instead (see [_kPaneHeight]).
+      scrollable: false,
+      style: UnaDialogTheme(
+        constraints: BoxConstraints(maxWidth: _kDialogWidth + padding),
+      ),
       actions: [
         if (_tab == SettingsTab.tools) ?_installAction(),
-        ShadButton.outline(
+        UnaButton.outline(
           onPressed: installing ? null : () => Navigator.of(context).pop(),
           child: const Text('Done'),
         ),
       ],
-      child: DialogBody(
-        child: SizedBox(
-          width: _kDialogWidth,
-          // A tab strip with one tab in it is a button that does nothing, so
-          // with Providers gone the pane is shown on its own.
-          child: kOpenCodeAgentEnabled
-              ? ShadTabs<SettingsTab>(
-                  value: _tab,
-                  // Shad defaults to intrinsic-width tabs; ours are a two-up
-                  // segmented control that has to fill the dialog width.
-                  expandTabs: true,
-                  onChanged: (value) => setState(() => _tab = value),
-                  tabs: [
-                    ShadTab(
-                      value: SettingsTab.providers,
-                      content: _paneBox(
-                        ProvidersSettingsPane(agent: widget.agent),
-                      ),
-                      child: const Text('Providers'),
-                    ),
-                    ShadTab(
-                      value: SettingsTab.tools,
-                      content: _paneBox(
-                        ManageToolsPane(toolchains: widget.toolchains),
-                      ),
-                      child: const Text('Tools'),
-                    ),
-                  ],
-                )
-              : _paneBox(ManageToolsPane(toolchains: widget.toolchains)),
-        ),
+      child: SizedBox(
+        width: _kDialogWidth,
+        height: _kPaneHeight,
+        // A tab strip with one tab in it is a button that does nothing, so
+        // with Providers gone the pane is shown on its own.
+        child: kOpenCodeAgentEnabled
+            ? UnaTabs<SettingsTab>(
+                value: _tab,
+                // A two-up segmented control that fills the dialog width.
+                expandTabs: true,
+                expandContent: true,
+                onChanged: (value) => setState(() => _tab = value),
+                tabs: [
+                  UnaTab(
+                    value: SettingsTab.providers,
+                    content: ProvidersSettingsPane(agent: widget.agent),
+                    child: const Text('Providers'),
+                  ),
+                  UnaTab(
+                    value: SettingsTab.tools,
+                    content: ManageToolsPane(toolchains: widget.toolchains),
+                    child: const Text('Tools'),
+                  ),
+                ],
+              )
+            : ManageToolsPane(toolchains: widget.toolchains),
       ),
     );
   }
@@ -137,8 +147,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final bytes = toolchains.plan.covers([for (final t in installable) t.id])
         ? toolchains.plan.downloadBytes
         : 0;
-    return ShadButton(
-      enabled: !toolchains.isBusy,
+    return UnaButton(
       onPressed: toolchains.isBusy ? null : toolchains.installMissing,
       child: Text(
         'Install ${installable.length == 1 ? '1 tool' : '${installable.length} tools'}'
@@ -146,13 +155,4 @@ class _SettingsDialogState extends State<SettingsDialog> {
       ),
     );
   }
-
-  /// Both panes scroll internally, so this only has to hold the frame still.
-  Widget _paneBox(Widget child) => SizedBox(
-        height: _kPaneHeight,
-        child: Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: child,
-        ),
-      );
 }

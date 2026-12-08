@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../util/byte_format.dart';
 
@@ -26,36 +26,29 @@ class DeterminateProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final value = fraction?.clamp(0.0, 1.0);
 
-    return Column(
+    return UnaColumn(
+      gap: GapSize.xs,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ShadProgress(
+        UnaProgressBar(
           // A fresh State whenever the bar switches between determinate and
-          // indeterminate. `ShadProgress` builds a new AnimationController on
-          // every switch to indeterminate, but its State only mixes in
-          // SingleTickerProviderStateMixin — so the second such switch in one
-          // State asserts. An install does exactly that: Apple's installer
-          // (indeterminate), the download (determinate), verifying
-          // (indeterminate).
+          // indeterminate. An install switches back and forth — Apple's
+          // installer (indeterminate), the download (determinate), verifying
+          // (indeterminate) — and a determinate bar gliding from its last value
+          // into an indeterminate one would read as progress going backwards.
           key: ValueKey(value == null),
           value: value,
-          minHeight: 3,
         ),
-        if ((caption?.isNotEmpty ?? false) || reserveCaptionLine) ...[
-          const SizedBox(height: 6),
+        if ((caption?.isNotEmpty ?? false) || reserveCaptionLine)
           Align(
             alignment: Alignment.centerRight,
             // An empty Text still lays out one line, which is the reservation.
-            child: Text(
-              caption ?? '',
-              style: theme.textTheme.muted.copyWith(fontSize: 11),
-            ),
+            child: Text(caption ?? '', style: theme.textTheme.caption),
           ),
-        ],
       ],
     );
   }

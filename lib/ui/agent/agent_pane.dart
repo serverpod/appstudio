@@ -1,14 +1,13 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import 'package:shad/shad.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:una/una.dart';
 
 import '../../agent/agent_controller.dart';
 import '../../agent/agent_transcript.dart';
 import '../../process/serverpod_process.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/menu_item_tile.dart';
 
 class AgentPane extends StatefulWidget {
   const AgentPane({super.key, required this.controller, required this.process});
@@ -83,7 +82,7 @@ class _AgentPaneState extends State<AgentPane> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final c = widget.controller;
     final serverUp = widget.process.previewReady;
@@ -112,14 +111,14 @@ class _AgentPaneState extends State<AgentPane> {
 
   Widget _buildBody(
     BuildContext context,
-    ShadColorScheme scheme,
-    ShadThemeData theme,
+    UnaColorScheme scheme,
+    UnaThemeData theme,
     AgentController c,
     ServerpodProcessController process,
   ) {
     if (!c.projectSession.hasProject) {
       return _EmptyHint(
-        icon: LucideIcons.folderOpen,
+        icon: PhosphorIconsRegular.folderOpen,
         title: 'Open a project',
         subtitle:
             'The agent works inside the currently open Serverpod project.',
@@ -140,7 +139,7 @@ class _AgentPaneState extends State<AgentPane> {
 
     if (c.connection == AgentConnectionState.error) {
       return _EmptyHint(
-        icon: LucideIcons.circleAlert,
+        icon: PhosphorIconsRegular.warningCircle,
         title: 'Agent unavailable',
         subtitle: c.error ?? c.statusMessage ?? 'Something went wrong.',
       );
@@ -228,7 +227,7 @@ class _GateMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -251,7 +250,7 @@ class _AgentIdleArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final artSize = ((constraints.maxWidth * 0.45).clamp(96.0, 220.0)) / 2;
@@ -300,7 +299,7 @@ class _EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     return Center(
       child: Padding(
@@ -308,7 +307,7 @@ class _EmptyHint extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 28, color: scheme.mutedForeground),
+            PhosphorIcon(icon, size: 28, color: scheme.mutedForeground),
             const SizedBox(height: 12),
             Text(
               title,
@@ -340,7 +339,7 @@ class _ThinkingStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final style = theme.textTheme.small.copyWith(
       fontSize: 13,
@@ -384,7 +383,7 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final isUser = message.role == AgentMessageRole.user;
     final bodyStyle = theme.textTheme.small.copyWith(
@@ -441,7 +440,7 @@ class _MessageBubble extends StatelessWidget {
                                   color: scheme.muted,
                                   borderRadius: theme.radii.sm,
                                 ),
-                                a: bodyStyle.copyWith(color: scheme.primary),
+                                a: bodyStyle.copyWith(color: scheme.tint),
                                 listBullet: bodyStyle,
                                 h1: bodyStyle.copyWith(fontSize: 15).semibold,
                                 h2: bodyStyle.copyWith(fontSize: 14).semibold,
@@ -513,23 +512,20 @@ class _ToolRowState extends State<_ToolRow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final part = widget.part;
-    final statusIcon = switch (part.status) {
-      AgentToolStatus.pending ||
-      AgentToolStatus.running => LucideIcons.loaderCircle,
-      AgentToolStatus.completed => LucideIcons.circleCheck,
-      AgentToolStatus.error => LucideIcons.circleX,
+    // Null while the tool runs: a spinner stands in for the icon.
+    final IconData? statusIcon = switch (part.status) {
+      AgentToolStatus.pending || AgentToolStatus.running => null,
+      AgentToolStatus.completed => PhosphorIconsRegular.checkCircle,
+      AgentToolStatus.error => PhosphorIconsRegular.xCircle,
     };
     final statusColor = switch (part.status) {
-      AgentToolStatus.pending || AgentToolStatus.running => scheme.primary,
+      AgentToolStatus.pending || AgentToolStatus.running => scheme.tint,
       AgentToolStatus.completed => scheme.success,
       AgentToolStatus.error => scheme.destructive,
     };
-    final spinning =
-        part.status == AgentToolStatus.pending ||
-        part.status == AgentToolStatus.running;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -551,14 +547,10 @@ class _ToolRowState extends State<_ToolRow> {
                 ),
                 child: Row(
                   children: [
-                    if (spinning)
-                      _SpinningIcon(
-                        icon: statusIcon,
-                        size: 14,
-                        color: statusColor,
-                      )
+                    if (statusIcon == null)
+                      UnaSpinner(size: 14, color: statusColor)
                     else
-                      Icon(statusIcon, size: 14, color: statusColor),
+                      PhosphorIcon(statusIcon, size: 14, color: statusColor),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -575,10 +567,10 @@ class _ToolRowState extends State<_ToolRow> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Icon(
+                    PhosphorIcon(
                       _expanded
-                          ? LucideIcons.chevronDown
-                          : LucideIcons.chevronRight,
+                          ? PhosphorIconsRegular.caretDown
+                          : PhosphorIconsRegular.caretRight,
                       size: 14,
                       color: scheme.mutedForeground,
                     ),
@@ -588,72 +580,31 @@ class _ToolRowState extends State<_ToolRow> {
             ),
           ),
           if (_expanded) ...[
-            Divider(height: 1, color: scheme.border),
+            const UnaDivider(margin: EdgeInsets.zero),
             Padding(
               padding: const EdgeInsets.all(10),
-              child: SelectableText(
-                [
-                  if (part.input != null && part.input!.isNotEmpty)
-                    'Input:\n${part.input}',
-                  if (part.output != null && part.output!.isNotEmpty)
-                    'Output:\n${part.output}',
-                  if (part.error != null && part.error!.isNotEmpty)
-                    'Error:\n${part.error}',
-                ].where((e) => e.isNotEmpty).join('\n\n'),
-                style: theme.textTheme.small.copyWith(
-                  fontFamily: kMonoFont,
-                  fontSize: 11,
-                  height: 1.55,
-                  color: scheme.mutedForeground,
+              child: UnaSelectionArea(
+                child: Text(
+                  [
+                    if (part.input != null && part.input!.isNotEmpty)
+                      'Input:\n${part.input}',
+                    if (part.output != null && part.output!.isNotEmpty)
+                      'Output:\n${part.output}',
+                    if (part.error != null && part.error!.isNotEmpty)
+                      'Error:\n${part.error}',
+                  ].where((e) => e.isNotEmpty).join('\n\n'),
+                  style: theme.textTheme.small.copyWith(
+                    fontFamily: kMonoFont,
+                    fontSize: 11,
+                    height: 1.55,
+                    color: scheme.mutedForeground,
+                  ),
                 ),
               ),
             ),
           ],
         ],
       ),
-    );
-  }
-}
-
-class _SpinningIcon extends StatefulWidget {
-  const _SpinningIcon({
-    required this.icon,
-    required this.size,
-    required this.color,
-  });
-
-  final IconData icon;
-  final double size;
-  final Color color;
-
-  @override
-  State<_SpinningIcon> createState() => _SpinningIconState();
-}
-
-class _SpinningIconState extends State<_SpinningIcon>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RotationTransition(
-      turns: _controller,
-      child: Icon(widget.icon, size: widget.size, color: widget.color),
     );
   }
 }
@@ -673,7 +624,7 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final labelStyle = theme.textTheme.small.copyWith(
       fontSize: 12,
@@ -693,18 +644,18 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    LucideIcons.brain,
+                  PhosphorIcon(
+                    PhosphorIconsRegular.brain,
                     size: 13,
                     color: scheme.mutedForeground,
                   ),
                   const SizedBox(width: 6),
                   Text('Thinking', style: labelStyle),
                   const SizedBox(width: 2),
-                  Icon(
+                  PhosphorIcon(
                     _expanded
-                        ? LucideIcons.chevronDown
-                        : LucideIcons.chevronRight,
+                        ? PhosphorIconsRegular.caretDown
+                        : PhosphorIconsRegular.caretRight,
                     size: 13,
                     color: scheme.mutedForeground,
                   ),
@@ -716,12 +667,14 @@ class _ReasoningBlockState extends State<_ReasoningBlock> {
         if (_expanded)
           Padding(
             padding: const EdgeInsets.only(left: 19, bottom: 4),
-            child: SelectableText(
-              widget.part.text.trim(),
-              style: theme.textTheme.small.copyWith(
-                fontSize: 12,
-                height: 1.45,
-                color: scheme.mutedForeground,
+            child: UnaSelectionArea(
+              child: Text(
+                widget.part.text.trim(),
+                style: theme.textTheme.small.copyWith(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: scheme.mutedForeground,
+                ),
               ),
             ),
           ),
@@ -738,24 +691,26 @@ class _PermissionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final busy = part.submitting;
 
     return _RequestCard(
       accent: scheme.warning,
-      icon: LucideIcons.shieldAlert,
+      icon: PhosphorIconsRegular.shieldWarning,
       title: part.title,
       children: [
         if (part.details.isNotEmpty) ...[
           const SizedBox(height: 6),
-          SelectableText(
-            part.details.join('\n'),
-            style: theme.textTheme.small.copyWith(
-              fontFamily: kMonoFont,
-              fontSize: 11,
-              height: 1.5,
-              color: scheme.mutedForeground,
+          UnaSelectionArea(
+            child: Text(
+              part.details.join('\n'),
+              style: theme.textTheme.small.copyWith(
+                fontFamily: kMonoFont,
+                fontSize: 11,
+                height: 1.5,
+                color: scheme.mutedForeground,
+              ),
             ),
           ),
         ],
@@ -779,23 +734,23 @@ class _PermissionCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              ShadButton.outline(
-                size: ShadButtonSize.sm,
+              UnaButton.outline(
+                size: UnaButtonSize.sm,
                 onPressed: busy
                     ? null
                     : () => onReply(AgentPermissionReply.reject),
                 child: const Text('Deny'),
               ),
               if (part.canRemember)
-                ShadButton.outline(
-                  size: ShadButtonSize.sm,
+                UnaButton.outline(
+                  size: UnaButtonSize.sm,
                   onPressed: busy
                       ? null
                       : () => onReply(AgentPermissionReply.always),
                   child: const Text('Always allow'),
                 ),
-              ShadButton(
-                size: ShadButtonSize.sm,
+              UnaButton(
+                size: UnaButtonSize.sm,
                 onPressed: busy
                     ? null
                     : () => onReply(AgentPermissionReply.once),
@@ -900,7 +855,7 @@ class _QuestionCardState extends State<_QuestionCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final part = widget.part;
     final busy = part.submitting;
@@ -908,7 +863,7 @@ class _QuestionCardState extends State<_QuestionCard> {
     if (part.resolved) {
       return _RequestCard(
         accent: scheme.border,
-        icon: LucideIcons.messageCircleQuestion,
+        icon: PhosphorIconsRegular.chatCircleText,
         title: part.questions.first.question,
         children: [
           const SizedBox(height: 6),
@@ -930,7 +885,7 @@ class _QuestionCardState extends State<_QuestionCard> {
 
     return _RequestCard(
       accent: scheme.primary,
-      icon: LucideIcons.messageCircleQuestion,
+      icon: PhosphorIconsRegular.chatCircleText,
       title:
           part.questions.length == 1 && part.questions.first.header.isNotEmpty
           ? part.questions.first.header
@@ -976,38 +931,13 @@ class _QuestionCardState extends State<_QuestionCard> {
             if (_customOpen[i])
               Padding(
                 padding: const EdgeInsets.only(left: 24, top: 2, bottom: 4),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: TextField(
-                    controller: _custom[i],
-                    enabled: !busy,
-                    minLines: 1,
-                    maxLines: 4,
-                    style: theme.textTheme.small.copyWith(fontSize: 13),
-                    cursorColor: scheme.foreground,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'Type your answer',
-                      hintStyle: theme.textTheme.muted,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: theme.radii.sm,
-                        borderSide: BorderSide(color: scheme.border),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: theme.radii.sm,
-                        borderSide: BorderSide(color: scheme.border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: theme.radii.sm,
-                        borderSide: BorderSide(color: scheme.ring),
-                      ),
-                    ),
-                  ),
+                child: UnaTextField(
+                  controller: _custom[i],
+                  enabled: !busy,
+                  minLines: 1,
+                  maxLines: 4,
+                  placeholder: const Text('Type your answer'),
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
           ],
@@ -1015,14 +945,14 @@ class _QuestionCardState extends State<_QuestionCard> {
         const SizedBox(height: 10),
         Row(
           children: [
-            ShadButton.ghost(
-              size: ShadButtonSize.sm,
+            UnaButton.ghost(
+              size: UnaButtonSize.sm,
               onPressed: busy ? null : widget.onSkip,
               child: const Text('Skip'),
             ),
             const Spacer(),
-            ShadButton(
-              size: ShadButtonSize.sm,
+            UnaButton(
+              size: UnaButtonSize.sm,
               onPressed: busy || !_complete
                   ? null
                   : () => widget.onSubmit([
@@ -1072,12 +1002,16 @@ class _QuestionOptionTileState extends State<_QuestionOptionTile> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final selected = widget.selected;
     final icon = widget.multiple
-        ? (selected ? LucideIcons.squareCheck : LucideIcons.square)
-        : (selected ? LucideIcons.circleDot : LucideIcons.circle);
+        ? (selected
+              ? PhosphorIconsRegular.checkSquare
+              : PhosphorIconsRegular.square)
+        : (selected
+              ? PhosphorIconsRegular.radioButton
+              : PhosphorIconsRegular.circle);
 
     return MouseRegion(
       cursor: widget.onTap == null
@@ -1094,7 +1028,7 @@ class _QuestionOptionTileState extends State<_QuestionOptionTile> {
           decoration: BoxDecoration(
             color: selected
                 ? scheme.selection
-                : (_hovered ? scheme.muted : Colors.transparent),
+                : (_hovered ? scheme.muted : const Color(0x00000000)),
             borderRadius: theme.radii.sm,
           ),
           child: Row(
@@ -1102,10 +1036,10 @@ class _QuestionOptionTileState extends State<_QuestionOptionTile> {
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 1),
-                child: Icon(
+                child: PhosphorIcon(
                   icon,
                   size: 14,
-                  color: selected ? scheme.primary : scheme.mutedForeground,
+                  color: selected ? scheme.tint : scheme.mutedForeground,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1155,7 +1089,7 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1173,7 +1107,7 @@ class _RequestCard extends StatelessWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 1),
-                  child: Icon(icon, size: 16, color: accent),
+                  child: PhosphorIcon(icon, size: 16, color: accent),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1217,15 +1151,11 @@ class _ComposerState extends State<_Composer> {
   static const _maxLines = 15;
   static const _addModelSentinel = '__add_model__';
 
-  late final ShadPopoverController _modePopover;
-  late final ShadPopoverController _modelPopover;
   bool _hasText = false;
 
   @override
   void initState() {
     super.initState();
-    _modePopover = ShadPopoverController();
-    _modelPopover = ShadPopoverController();
     _hasText = widget.controller.text.trim().isNotEmpty;
     widget.controller.addListener(_onTextChanged);
   }
@@ -1233,8 +1163,6 @@ class _ComposerState extends State<_Composer> {
   @override
   void dispose() {
     widget.controller.removeListener(_onTextChanged);
-    _modePopover.dispose();
-    _modelPopover.dispose();
     super.dispose();
   }
 
@@ -1244,8 +1172,8 @@ class _ComposerState extends State<_Composer> {
   }
 
   IconData _modeIcon(AgentChatMode mode) => switch (mode) {
-    AgentChatMode.agent => LucideIcons.infinity,
-    AgentChatMode.plan => LucideIcons.listChecks,
+    AgentChatMode.agent => PhosphorIconsRegular.infinity,
+    AgentChatMode.plan => PhosphorIconsRegular.listChecks,
   };
 
   String _shortModelLabel(AgentModelOption model) {
@@ -1258,123 +1186,88 @@ class _ComposerState extends State<_Composer> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
+    final theme = UnaTheme.of(context);
     final agent = widget.agent;
     final canSend = widget.onSend != null && _hasText;
     final isBusy = agent.isBusy;
-    final textStyle = theme.textTheme.small.copyWith(height: 1.4);
-    final hintStyle = theme.textTheme.muted.copyWith(
-      height: 1.4,
-      color: scheme.mutedForeground,
-    );
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: scheme.card,
-          borderRadius: theme.radii.md,
-          border: Border.all(color: scheme.border),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CallbackShortcuts(
-                bindings: {
-                  const SingleActivator(LogicalKeyboardKey.enter): () {
-                    if (canSend) widget.onSend!();
-                  },
+    return UnaPadding.all(
+      2,
+      child: UnaCard(
+        child: UnaColumn(
+          gap: GapSize.sm,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.enter): () {
+                  if (canSend) widget.onSend!();
                 },
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: TextField(
-                    controller: widget.controller,
-                    focusNode: widget.focusNode,
-                    enabled: agent.canSend,
-                    minLines: 1,
-                    maxLines: _maxLines,
-                    style: textStyle,
-                    cursorColor: scheme.foreground,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.newline,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      filled: false,
-                      hintText: 'What do you want to build?',
-                      hintStyle: hintStyle,
-                      contentPadding: EdgeInsets.zero,
-                    ),
+              },
+              child: UnaTextField(
+                controller: widget.controller,
+                focusNode: widget.focusNode,
+                enabled: agent.canSend,
+                minLines: 1,
+                maxLines: _maxLines,
+                style: theme.textTheme.small.copyWith(height: 1.4),
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                decoration: UnaDecoration.none,
+                padding: EdgeInsets.zero,
+                placeholder: const Text('What do you want to build?'),
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: UnaRow(
+                    gap: GapSize.xs,
+                    children: [
+                      _ModeChip(
+                        mode: agent.mode,
+                        onSelect: agent.setMode,
+                        modeIcon: _modeIcon,
+                      ),
+                      Flexible(
+                        child: _ModelPicker(
+                          label: agent.defaultModelLabel ?? 'Select model',
+                          models: agent.availableModels,
+                          selectedValue: agent.defaultModel,
+                          shortLabel: _shortModelLabel,
+                          onSelect: (value) {
+                            if (value == _addModelSentinel) {
+                              agent.openSettings();
+                              return;
+                            }
+                            agent.setDefaultModel(value);
+                          },
+                          addModelValue: _addModelSentinel,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        _ModeChip(
-                          popover: _modePopover,
-                          mode: agent.mode,
-                          icon: _modeIcon(agent.mode),
-                          onSelect: (mode) {
-                            _modePopover.setOpen(false);
-                            agent.setMode(mode);
-                          },
-                          modeIcon: _modeIcon,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: _ModelPicker(
-                            popover: _modelPopover,
-                            label: agent.defaultModelLabel ?? 'Select model',
-                            models: agent.availableModels,
-                            selectedValue: agent.defaultModel,
-                            shortLabel: _shortModelLabel,
-                            onSelect: (value) {
-                              _modelPopover.setOpen(false);
-                              if (value == _addModelSentinel) {
-                                agent.openSettings();
-                                return;
-                              }
-                              agent.setDefaultModel(value);
-                            },
-                            addModelValue: _addModelSentinel,
-                          ),
-                        ),
-                      ],
-                    ),
+                if (isBusy)
+                  UnaIconButton.destructive(
+                    size: UnaButtonSize.sm,
+                    icon: const PhosphorIcon(PhosphorIconsFill.stop),
+                    semanticLabel: 'Stop',
+                    tooltip: 'Stop',
+                    onPressed: widget.onStop,
+                  )
+                else
+                  UnaIconButton(
+                    size: UnaButtonSize.sm,
+                    icon: const PhosphorIcon(PhosphorIconsRegular.arrowUp),
+                    semanticLabel: 'Send',
+                    tooltip: 'Send',
+                    onPressed: canSend ? widget.onSend : null,
                   ),
-                  if (isBusy)
-                    _CircleAction(
-                      background: scheme.destructive,
-                      foreground: scheme.destructiveForeground,
-                      icon: LucideIcons.square,
-                      iconSize: 11,
-                      onPressed: widget.onStop,
-                    )
-                  else
-                    _CircleAction(
-                      background: canSend
-                          ? scheme.foreground
-                          : scheme.mutedForeground.withValues(alpha: 0.35),
-                      foreground: scheme.background,
-                      icon: LucideIcons.arrowUp,
-                      iconSize: 13,
-                      onPressed: canSend ? widget.onSend : null,
-                    ),
-                ],
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -1383,60 +1276,32 @@ class _ComposerState extends State<_Composer> {
 
 class _ModeChip extends StatelessWidget {
   const _ModeChip({
-    required this.popover,
     required this.mode,
-    required this.icon,
     required this.onSelect,
     required this.modeIcon,
   });
 
-  final ShadPopoverController popover;
   final AgentChatMode mode;
-  final IconData icon;
   final ValueChanged<AgentChatMode> onSelect;
   final IconData Function(AgentChatMode mode) modeIcon;
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
-
-    return ShadPopover(
-      controller: popover,
-      padding: const EdgeInsets.all(4),
-      popover: (context) => SizedBox(
-        width: 160,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final option in AgentChatMode.values)
-              MenuItemTile(
-                icon: modeIcon(option),
-                label: option.label,
-                onTap: () => onSelect(option),
-              ),
-          ],
-        ),
-      ),
-      child: _ComposerChipButton(
-        onPressed: popover.toggle,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: scheme.foreground),
-            const SizedBox(width: 5),
-            Text(
-              mode.label,
-              style: theme.textTheme.small.copyWith(fontSize: 12).medium,
-            ),
-            const SizedBox(width: 2),
-            Icon(
-              LucideIcons.chevronDown,
-              size: 12,
-              color: scheme.mutedForeground,
-            ),
-          ],
-        ),
+    return UnaDropdownMenu(
+      items: [
+        for (final option in AgentChatMode.values)
+          UnaMenuItem(
+            leading: PhosphorIcon(modeIcon(option)),
+            onPressed: () => onSelect(option),
+            child: Text(option.label),
+          ),
+      ],
+      builder: (context, controller, _) => UnaButton.secondary(
+        size: UnaButtonSize.sm,
+        onPressed: controller.toggle,
+        leading: PhosphorIcon(modeIcon(mode)),
+        trailing: const PhosphorIcon(PhosphorIconsRegular.caretDown),
+        child: Text(mode.label),
       ),
     );
   }
@@ -1444,7 +1309,6 @@ class _ModeChip extends StatelessWidget {
 
 class _ModelPicker extends StatelessWidget {
   const _ModelPicker({
-    required this.popover,
     required this.label,
     required this.models,
     required this.selectedValue,
@@ -1453,7 +1317,6 @@ class _ModelPicker extends StatelessWidget {
     required this.addModelValue,
   });
 
-  final ShadPopoverController popover;
   final String label;
   final List<AgentModelOption> models;
   final String? selectedValue;
@@ -1463,8 +1326,7 @@ class _ModelPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
+    final theme = UnaTheme.of(context);
     final display = () {
       final value = selectedValue;
       if (value == null) return label;
@@ -1478,153 +1340,39 @@ class _ModelPicker extends StatelessWidget {
       return label;
     }();
 
-    return ShadPopover(
-      controller: popover,
-      padding: const EdgeInsets.all(4),
-      popover: (context) => ConstrainedBox(
-        constraints: const BoxConstraints(
-          minWidth: 220,
-          maxWidth: 320,
-          maxHeight: 280,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final model in models)
-                MenuItemTile(
-                  icon: model.value == selectedValue ? LucideIcons.check : null,
-                  reserveIconSpace: true,
-                  label: shortLabel(model),
-                  subtitle: model.providerId,
-                  onTap: () => onSelect(model.value),
-                ),
-              if (models.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Divider(height: 1, color: scheme.border),
-                ),
-              MenuItemTile(
-                icon: LucideIcons.plus,
-                reserveIconSpace: true,
-                label: 'Add model...',
-                onTap: () => onSelect(addModelValue),
-              ),
-            ],
-          ),
-        ),
+    return UnaDropdownMenu(
+      constraints: const BoxConstraints(
+        minWidth: 220,
+        maxWidth: 320,
+        maxHeight: 280,
       ),
-      child: _ComposerChipButton(
-        filled: false,
-        onPressed: popover.toggle,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+      items: [
+        UnaMenuRadioGroup<String>(
+          value: selectedValue,
+          onChanged: onSelect,
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(
-                display,
-                style: theme.textTheme.small.copyWith(
-                  fontSize: 12,
-                  color: scheme.foreground,
-                ),
-                overflow: TextOverflow.ellipsis,
+            for (final model in models)
+              UnaMenuRadioItem<String>(
+                value: model.value,
+                trailing: Text(model.providerId, style: theme.textTheme.muted),
+                child: Text(shortLabel(model)),
               ),
-            ),
-            const SizedBox(width: 2),
-            Icon(
-              LucideIcons.chevronDown,
-              size: 12,
-              color: scheme.mutedForeground,
-            ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _ComposerChipButton extends StatefulWidget {
-  const _ComposerChipButton({
-    required this.onPressed,
-    required this.child,
-    this.filled = true,
-  });
-
-  final VoidCallback onPressed;
-  final Widget child;
-  final bool filled;
-
-  @override
-  State<_ComposerChipButton> createState() => _ComposerChipButtonState();
-}
-
-class _ComposerChipButtonState extends State<_ComposerChipButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
-    final bg = widget.filled
-        ? (_hovered ? scheme.muted.withValues(alpha: 0.9) : scheme.muted)
-        : (_hovered
-              ? scheme.muted.withValues(alpha: 0.45)
-              : Colors.transparent);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(color: bg, borderRadius: theme.radii.full),
-          child: widget.child,
+        if (models.isNotEmpty) const UnaMenuDivider(),
+        UnaMenuItem(
+          leading: const PhosphorIcon(PhosphorIconsRegular.plus),
+          onPressed: () => onSelect(addModelValue),
+          child: const Text('Add model…'),
         ),
-      ),
-    );
-  }
-}
-
-class _CircleAction extends StatelessWidget {
-  const _CircleAction({
-    required this.background,
-    required this.foreground,
-    required this.icon,
-    required this.onPressed,
-    this.iconSize = 15,
-  });
-
-  final Color background;
-  final Color foreground;
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final double iconSize;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      child: GestureDetector(
-        onTap: onPressed,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 100),
-          opacity: enabled ? 1 : 0.55,
-          child: Container(
-            width: 24,
-            height: 24,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: background,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: iconSize, color: foreground),
-          ),
+      ],
+      builder: (context, controller, _) => UnaButton.ghost(
+        size: UnaButtonSize.sm,
+        onPressed: controller.toggle,
+        trailing: const PhosphorIcon(PhosphorIconsRegular.caretDown),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: Text(display, overflow: TextOverflow.ellipsis),
         ),
       ),
     );

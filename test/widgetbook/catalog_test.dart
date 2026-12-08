@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgetbook/widgetbook.dart';
 
@@ -6,7 +6,6 @@ import 'package:appstudio/ui/publish_to_cloud_button.dart';
 
 import '../../widgetbook/catalog.dart';
 import '../../widgetbook/host.dart';
-import '../../widgetbook/studio_window.dart';
 
 /// Every use case in the Widgetbook catalog, with its path.
 Iterable<(String, WidgetbookUseCase)> _useCases(
@@ -34,51 +33,35 @@ WidgetbookUseCase useCasesAt(String path) =>
 /// pushes anything onto Widgetbook's navigator, which is what covers
 /// Widgetbook's own controls.
 /// The outermost navigator — Widgetbook's, in the real thing.
+/// Widgetbook's own app around a use case, as far as a use case can tell.
+Widget _outerApp(Widget home) => WidgetsApp(
+      color: const Color(0xFF000000),
+      home: home,
+      pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+        settings: settings,
+        pageBuilder: (context, _, _) => builder(context),
+      ),
+    );
+
 NavigatorState _widgetbookNavigator(WidgetTester tester) =>
     tester.state<NavigatorState>(find.byType(Navigator).first);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('the studio window fits App Studio\'s smallest window',
-      (tester) async {
-    // Use cases draw the window at kAppWindowSize; this is the size a user can
-    // actually shrink it to, and the one the toolbar has to survive.
-    tester.view.physicalSize = const Size(1440, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      const UseCaseHost(
-        brightness: Brightness.light,
-        // As a project opens: log hidden. The narrow toolbar is what this
-        // catches — the log has its own minimum width in the app.
-        child: AppWindow(
-          size: kMinAppWindowSize,
-          child: StudioWindowMock(showLog: false),
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(seconds: 1));
-  });
-
   testWidgets('a dialog opened from inside a use case stays in the canvas',
       (tester) async {
-    // The toolbar's Publish to Cloud button raises a dialog of its own. shad
+    // The panel's Publish to Cloud button raises a dialog of its own. una
     // puts dialogs on the root navigator by default, which in Widgetbook is
     // Widgetbook's — this is what `showAppDialog` is for.
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final running = useCasesAt('Open project / Studio window / Running');
+    final running = useCasesAt('Open project / Studio window / Phone');
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: UseCaseHost(
+      _outerApp(
+        UseCaseHost(
           brightness: Brightness.light,
           child: Builder(builder: running.builder),
         ),
@@ -100,18 +83,16 @@ void main() {
     expect(useCases.length, greaterThan(50));
   });
 
-  // Both themes at the usual window size, then once more at the lowest window
-  // App Studio allows — the height a small laptop screen forces. Full width:
-  // the minimum width is the studio window test's above, and other screens do
-  // not all fit it yet.
+  // Both themes at the window's own size, then once more with every window
+  // that can be resized at its minimum — what a user can shrink it to.
   final variants = [
-    for (final brightness in Brightness.values) (brightness, null),
-    (Brightness.light, Size(kAppWindowSize.width, kMinAppWindowSize.height)),
+    for (final brightness in Brightness.values) (brightness, false),
+    (Brightness.light, true),
   ];
 
   for (final (path, useCase) in useCases) {
-    for (final (brightness, windowSize) in variants) {
-      final name = windowSize == null ? brightness.name : 'lowest window';
+    for (final (brightness, minimum) in variants) {
+      final name = minimum ? 'smallest window' : brightness.name;
       testWidgets('$path — $name', (tester) async {
         // A roomy desktop window, as Widgetbook's canvas is.
         tester.view.physicalSize = const Size(1440, 900);
@@ -119,15 +100,12 @@ void main() {
         addTearDown(tester.view.reset);
 
         Widget useCaseWidget = Builder(builder: useCase.builder);
-        if (windowSize != null) {
-          useCaseWidget = AppWindowSize(size: windowSize, child: useCaseWidget);
+        if (minimum) {
+          useCaseWidget = AppWindowMinimum(child: useCaseWidget);
         }
         await tester.pumpWidget(
-          MaterialApp(
-            home: UseCaseHost(
-              brightness: brightness,
-              child: useCaseWidget,
-            ),
+          _outerApp(
+            UseCaseHost(brightness: brightness, child: useCaseWidget),
           ),
         );
         // Route use cases push their dialog from a post-frame callback.

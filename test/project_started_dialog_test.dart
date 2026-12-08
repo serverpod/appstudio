@@ -1,10 +1,11 @@
 import 'package:appstudio/session/external_editors_view.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/project_started_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/una_test_app.dart';
 
 const _cursor = ExternalEditor(id: 'cursor', label: 'Cursor');
 const _vscode = ExternalEditor(id: 'vscode', label: 'VS Code');
@@ -33,10 +34,9 @@ void main() {
 
   Future<void> pumpAndOpen(WidgetTester tester, _FakeEditors editors) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Builder(
-          builder: (context) => TextButton(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () =>
                 maybeShowProjectStartedNotice(context, editors: editors),
             child: const Text('open'),
@@ -111,7 +111,7 @@ void main() {
 
   testWidgets('ticking the box then dismissing silences it', (tester) async {
     await pumpAndOpen(tester, _FakeEditors(const [_cursor]));
-    await tester.tap(find.byType(ShadCheckbox));
+    await tester.tap(find.text("Don't show this again"));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dismiss'));
     await tester.pumpAndSettle();
@@ -125,7 +125,7 @@ void main() {
   ) async {
     final editors = _FakeEditors(const [_cursor]);
     await pumpAndOpen(tester, editors);
-    await tester.tap(find.byType(ShadCheckbox));
+    await tester.tap(find.text("Don't show this again"));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Open in Cursor'));
     await tester.pumpAndSettle();

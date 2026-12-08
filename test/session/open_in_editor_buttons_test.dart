@@ -1,9 +1,10 @@
 import 'package:appstudio/session/external_editors_view.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/open_in_editor_buttons.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../support/una_test_app.dart';
 
 class _FakeEditors extends ChangeNotifier implements ExternalEditorsView {
   _FakeEditors([this._editors = const [], this._canOpen = true]);
@@ -38,17 +39,24 @@ void main() {
 
   Future<void> pumpButtons(WidgetTester tester, _FakeEditors editors) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
-          body: Center(child: OpenInEditorButtons(editors: editors)),
+      testApp(
+        Center(
+          child: SizedBox(
+            width: 380,
+            child: OpenInEditorButtons(editors: editors),
+          ),
         ),
       ),
     );
     await tester.pump();
   }
 
-  testWidgets('names each editor and points off to it', (tester) async {
+  UnaButton featured(WidgetTester tester) =>
+      tester.widget<UnaButton>(find.byType(UnaButton));
+
+  testWidgets('features the first editor and lists the rest in a menu', (
+    tester,
+  ) async {
     final editors = _FakeEditors(const [
       ExternalEditor(id: 'cursor', label: 'Cursor'),
       ExternalEditor(id: 'vscode', label: 'VS Code'),
@@ -56,28 +64,34 @@ void main() {
     await pumpButtons(tester, editors);
 
     expect(find.text('Open in Cursor'), findsOneWidget);
-    expect(find.text('Open in VS Code'), findsOneWidget);
-    expect(find.byIcon(LucideIcons.arrowUpRight), findsNWidgets(2));
+    expect(find.text('Open in VS Code'), findsNothing);
+
+    await tester.tap(find.byType(UnaIconButton));
+    // Frame by frame: the menu animates in, and a menu item takes no tap
+    // until it has.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Open in VS Code'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(editors.opened, ['vscode']);
   });
 
-  testWidgets('stands the same height as the toolbar icon buttons', (
-    tester,
-  ) async {
+  testWidgets('one editor is one button, with no menu', (tester) async {
     await pumpButtons(
       tester,
       _FakeEditors(const [ExternalEditor(id: 'cursor', label: 'Cursor')]),
     );
 
-    expect(
-      tester.getSize(find.byType(ShadButton)).height,
-      kToolbarIconButtonSize,
-    );
+    expect(find.byType(UnaButton), findsOneWidget);
+    expect(find.byType(UnaIconButton), findsNothing);
   });
 
   testWidgets('draws nothing when no editor is available', (tester) async {
     await pumpButtons(tester, _FakeEditors());
 
-    expect(find.byType(ShadButton), findsNothing);
+    expect(find.byType(UnaButton), findsNothing);
     expect(find.textContaining('Open in'), findsNothing);
   });
 
@@ -92,7 +106,7 @@ void main() {
     // Visible, so the user learns the control exists during the long first
     // compile — but inert, and dimmed rather than silently doing nothing.
     expect(find.text('Open in Cursor'), findsOneWidget);
-    expect(tester.widget<ShadButton>(find.byType(ShadButton)).enabled, isFalse);
+    expect(featured(tester).onPressed, isNull);
 
     await tester.tap(find.text('Open in Cursor'), warnIfMissed: false);
     await tester.pump();
@@ -100,7 +114,7 @@ void main() {
 
     editors.canOpen = true;
     await tester.pump();
-    expect(tester.widget<ShadButton>(find.byType(ShadButton)).enabled, isTrue);
+    expect(featured(tester).onPressed, isNotNull);
   });
 
   testWidgets('a tap opens that editor', (tester) async {
@@ -110,10 +124,10 @@ void main() {
     ]);
     await pumpButtons(tester, editors);
 
-    await tester.tap(find.text('Open in VS Code'));
+    await tester.tap(find.text('Open in Cursor'));
     await tester.pump();
 
-    expect(editors.opened, ['vscode']);
+    expect(editors.opened, ['cursor']);
   });
 
   testWidgets('follows the controller when the project changes', (

@@ -1,16 +1,14 @@
 import 'package:appstudio/session/project_session.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/start_page.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:una/una.dart';
 
-/// The start page is drawn over a fixed brand image, so two of its rules are
-/// not visible in the widget tree and are easy to undo by accident: it never
-/// follows the system brightness, and it shows a shortcut rather than a
-/// history.
+import 'support/una_test_app.dart';
+
+/// The start page shows a shortcut, not a history, and follows the app's
+/// theme now that it is a plain window rather than a branded backdrop.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -21,21 +19,30 @@ void main() {
     return session;
   }
 
-  Future<void> pump(WidgetTester tester, ProjectSession session) async {
+  Future<void> pump(
+    WidgetTester tester,
+    ProjectSession session, {
+    Brightness brightness = Brightness.light,
+  }) async {
+    // App Studio's start window.
+    tester.view.physicalSize = const Size(720, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: StartPage(session: session, onNewProject: () {}),
+      testApp(
+        StartPage(session: session, onNewProject: () {}),
+        brightness: brightness,
       ),
     );
     await tester.pump();
   }
 
-  testWidgets('stays dark under a light app theme', (tester) async {
-    await pump(tester, await sessionWith([]));
-
-    final context = tester.element(find.text('Build your full-stack app'));
-    expect(ShadTheme.of(context).brightness, Brightness.dark);
+  testWidgets('follows the app theme', (tester) async {
+    for (final brightness in Brightness.values) {
+      await pump(tester, await sessionWith([]), brightness: brightness);
+      final context = tester.element(find.text('New Project…'));
+      expect(UnaTheme.of(context).brightness, brightness);
+    }
   });
 
   testWidgets('shows at most five recent projects', (tester) async {
@@ -50,33 +57,15 @@ void main() {
     expect(find.text('project_0'), findsOneWidget);
     expect(find.text('project_4'), findsOneWidget);
     expect(find.text('project_5'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('paints a project path in white under a light app theme', (
-    tester,
-  ) async {
-    // Resolved through DefaultTextStyle rather than read off the widget: a
-    // text role with no colour of its own inherits the one `ShadApp` installed
-    // from the *app* theme, which is the only thing on this screen that still
-    // follows the system brightness. That is how the path — and nothing beside
-    // it — came out black over the backdrop.
-    await pump(tester, await sessionWith(['/tmp/project_0']));
-
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.text('/tmp/project_0'),
-    );
-    final color = paragraph.text.style?.color;
-
-    expect(color, isNotNull);
-    expect([color!.r, color.g, color.b], everyElement(1.0), reason: 'white');
-    expect(color.a, lessThan(1.0), reason: 'a path should recede');
-  });
-
-  testWidgets('offers no recents section when there are none', (tester) async {
+  testWidgets('says so when there are no recent projects', (tester) async {
     await pump(tester, await sessionWith([]));
 
-    expect(find.text('RECENT PROJECTS'), findsNothing);
-    expect(find.text('New Project'), findsOneWidget);
-    expect(find.text('Open Project'), findsOneWidget);
+    expect(find.text('Recent projects'), findsNothing);
+    expect(find.text('No recent projects'), findsOneWidget);
+    expect(find.text('New Project…'), findsOneWidget);
+    expect(find.text('Open Project…'), findsOneWidget);
   });
 }

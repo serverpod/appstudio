@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import '../../widgetbook/fakes/tools.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/toolchain/install_progress.dart';
 import 'package:appstudio/toolchain/tool_status.dart';
 import 'package:appstudio/ui/toolchain/toolchain_setup_dialog.dart';
-import 'package:flutter/material.dart';
 import 'package:appstudio/widgets/error_banner.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../support/una_test_app.dart';
 
 /// A [ToolsView] whose install is advanced a step at a time by the test.
 ///
@@ -61,23 +62,22 @@ class _ScriptedTools extends FakeToolsView {
   }
 }
 
-/// Stands in for `ShadApp.home` — the screen the dialog is raised over, and the
-/// thing an over-eager `Navigator.pop` would take with it.
+/// Stands in for `UnaApp.home` — the screen the dialog is raised over, and
+/// the thing an over-eager `Navigator.pop` would take with it.
 const homeKey = ValueKey('home');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// Fixed pumps, never pumpAndSettle: an indeterminate ShadProgress animates
+  /// Fixed pumps, never pumpAndSettle: an indeterminate progress bar animates
   /// forever, so settling would never complete during the tail.
   Future<void> settle(WidgetTester tester) =>
       tester.pump(const Duration(milliseconds: 400));
 
   Future<void> pumpDialog(WidgetTester tester, _ScriptedTools tools) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Builder(
+      testApp(
+        Builder(
           builder: (context) {
             WidgetsBinding.instance.addPostFrameCallback(
               (_) => unawaited(
@@ -147,16 +147,16 @@ void main() {
     await pumpDialog(tester, tools);
     await startDownload(tester, tools);
 
-    ShadButton cancel() =>
-        tester.widget<ShadButton>(find.widgetWithText(ShadButton, 'Cancel'));
-    expect(cancel().enabled, isTrue);
+    UnaButton cancel() =>
+        tester.widget<UnaButton>(find.widgetWithText(UnaButton, 'Cancel'));
+    expect(cancel().onPressed, isNotNull);
 
     tools.landDownloads();
     await settle(tester);
 
     // Still there rather than gone: a button that vanishes under the pointer
     // reads as a misclick.
-    expect(cancel().enabled, isFalse);
+    expect(cancel().onPressed, isNull);
   });
 
   testWidgets('closes itself once the install has returned', (tester) async {

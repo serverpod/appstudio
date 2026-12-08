@@ -1,17 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../toolchain/tool_status.dart';
 import '../../util/pretty_path.dart';
 import '../../util/quit_app.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/command_block.dart';
 import '../../widgets/error_banner.dart';
 import 'tools_view.dart';
-import '../../widgets/app_dialog.dart';
-import '../../widgets/dialog_body.dart';
 
 /// Raised when FVM or Puro is installed but no `flutter` on `PATH` reaches it
 /// ([ToolsView.needsFlutterNotice]). Says how to add a shim, the way the
@@ -26,18 +25,13 @@ Future<bool> showFlutterShimNotice(
   final chose = await showAppDialog<bool>(
     context: context,
     barrierDismissible: false,
-    barrierBlurSigma: 0,
     builder: (context) => FlutterShimNotice(toolchains: toolchains),
   );
   return chose ?? false;
 }
 
 class FlutterShimNotice extends StatefulWidget {
-  const FlutterShimNotice({
-    super.key,
-    required this.toolchains,
-    this.windows,
-  });
+  const FlutterShimNotice({super.key, required this.toolchains, this.windows});
 
   final ToolsView toolchains;
 
@@ -75,7 +69,7 @@ class _FlutterShimNoticeState extends State<FlutterShimNotice> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final found = widget.toolchains.inventory.flutterWrappers;
     final wrappers = found.isEmpty ? FlutterWrapper.values : found;
     final names = wrappers.map((w) => w.displayName).join(' and ');
@@ -84,7 +78,7 @@ class _FlutterShimNoticeState extends State<FlutterShimNotice> {
 
     return PopScope(
       canPop: false,
-      child: ShadDialog.alert(
+      child: UnaDialog.alert(
         title: const Text('Add a flutter shim'),
         description: Text(
           'App Studio found $names, but no flutter command on your PATH. '
@@ -93,59 +87,44 @@ class _FlutterShimNoticeState extends State<FlutterShimNotice> {
           '${one ? 'it' : 'them'}.',
         ),
         actions: [
-          ShadButton.outline(
-            onPressed: quitApp,
-            child: const Text('Quit'),
-          ),
-          ShadButton.outline(
-            enabled: !_checking,
+          UnaButton.outline(onPressed: quitApp, child: const Text('Quit')),
+          UnaButton.outline(
             onPressed: _checking ? null : () => Navigator.of(context).pop(true),
             child: const Text('Continue'),
           ),
-          ShadButton(
-            enabled: !_checking,
-            onPressed: _checking ? null : () => unawaited(_checkAgain()),
-            leading: _checking
-                ? const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : null,
+          UnaButton(
+            loading: _checking,
+            onPressed: () => unawaited(_checkAgain()),
             child: const Text('Check again'),
           ),
         ],
-        child: DialogBody(
-          child: SizedBox(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_stillMissing) ...[
-                  ErrorBanner(
-                    message: 'Still no flutter on your PATH. Open a new '
-                        '$terminal window and check that '
-                        '${_windows ? 'where.exe' : 'which'} flutter finds the '
-                        'shim.',
-                  ),
-                  const ShadGap(3),
-                ],
-                for (final wrapper in wrappers)
-                  for (final step in shimSteps(wrapper, windows: _windows)) ...[
-                    Text(step.text, style: theme.textTheme.muted),
-                    const ShadGap(2),
-                    if (step.command case final command?) ...[
-                      CommandBlock(command: command),
-                      const ShadGap(3),
-                    ],
-                  ],
-                Text(
-                  'Then check again. Or continue without a shim, and App '
-                  'Studio installs its own copy of Flutter.',
-                  style: theme.textTheme.muted,
+        child: SizedBox(
+          width: double.infinity,
+          child: UnaColumn(
+            gap: GapSize.sm,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_stillMissing)
+                ErrorBanner(
+                  message:
+                      'Still no flutter on your PATH. Open a new '
+                      '$terminal window and check that '
+                      '${_windows ? 'where.exe' : 'which'} flutter finds the '
+                      'shim.',
                 ),
-              ],
-            ),
+              for (final wrapper in wrappers)
+                for (final step in shimSteps(wrapper, windows: _windows)) ...[
+                  Text(step.text, style: theme.textTheme.muted),
+                  if (step.command case final command?)
+                    CommandBlock(command: command),
+                ],
+              Text(
+                'Then check again. Or continue without a shim, and App '
+                'Studio installs its own copy of Flutter.',
+                style: theme.textTheme.muted,
+              ),
+            ],
           ),
         ),
       ),
@@ -166,54 +145,61 @@ typedef ShimStep = ({String text, String? command});
 List<ShimStep> shimSteps(FlutterWrapper wrapper, {required bool windows}) {
   return switch (wrapper) {
     FlutterWrapper.fvm when windows => const [
-        (
-          text: 'FVM: create a flutter.bat that runs fvm flutter.',
-          command: r'New-Item -ItemType Directory -Force "$env:USERPROFILE\.fvm_shim" | Out-Null'
-              '\n'
-              r'Set-Content "$env:USERPROFILE\.fvm_shim\flutter.bat" "@fvm flutter %*"',
-        ),
-        (
-          text: r'Add %USERPROFILE%\.fvm_shim to the top of your user Path in '
-              'Environment Variables. Then give FVM a global version, or the '
-              'shim calls itself outside projects pinned with FVM:',
-          command: 'fvm install stable\nfvm global stable',
-        ),
-      ],
+      (
+        text: 'FVM: create a flutter.bat that runs fvm flutter.',
+        command:
+            r'New-Item -ItemType Directory -Force "$env:USERPROFILE\.fvm_shim" | Out-Null'
+            '\n'
+            r'Set-Content "$env:USERPROFILE\.fvm_shim\flutter.bat" "@fvm flutter %*"',
+      ),
+      (
+        text:
+            r'Add %USERPROFILE%\.fvm_shim to the top of your user Path in '
+            'Environment Variables. Then give FVM a global version, or the '
+            'shim calls itself outside projects pinned with FVM:',
+        command: 'fvm install stable\nfvm global stable',
+      ),
+    ],
     FlutterWrapper.fvm => const [
-        (
-          text: 'FVM: create a flutter that runs fvm flutter.',
-          command: 'mkdir -p ~/.fvm_shim\n'
-              r"""printf '#!/bin/sh\nexec fvm flutter "$@"\n' > ~/.fvm_shim/flutter"""
-              '\n'
-              'chmod +x ~/.fvm_shim/flutter',
-        ),
-        (
-          text: "Put it first on your PATH, in ~/.zshrc or your shell's "
-              'startup file:',
-          command: r'export PATH="$HOME/.fvm_shim:$PATH"',
-        ),
-        (
-          text: 'Then give FVM a global version, or the shim calls itself '
-              'outside projects pinned with FVM:',
-          command: 'fvm install stable\nfvm global stable',
-        ),
-      ],
+      (
+        text: 'FVM: create a flutter that runs fvm flutter.',
+        command:
+            'mkdir -p ~/.fvm_shim\n'
+            r"""printf '#!/bin/sh\nexec fvm flutter "$@"\n' > ~/.fvm_shim/flutter"""
+            '\n'
+            'chmod +x ~/.fvm_shim/flutter',
+      ),
+      (
+        text:
+            "Put it first on your PATH, in ~/.zshrc or your shell's "
+            'startup file:',
+        command: r'export PATH="$HOME/.fvm_shim:$PATH"',
+      ),
+      (
+        text:
+            'Then give FVM a global version, or the shim calls itself '
+            'outside projects pinned with FVM:',
+        command: 'fvm install stable\nfvm global stable',
+      ),
+    ],
     FlutterWrapper.puro when windows => const [
-        (
-          text: r'Puro: add %USERPROFILE%\.puro\bin to the top of your user '
-              'Path in Environment Variables. Its flutter is there, and runs '
-              'the environment you choose with puro use --global <env>.',
-          command: null,
-        ),
-      ],
+      (
+        text:
+            r'Puro: add %USERPROFILE%\.puro\bin to the top of your user '
+            'Path in Environment Variables. Its flutter is there, and runs '
+            'the environment you choose with puro use --global <env>.',
+        command: null,
+      ),
+    ],
     FlutterWrapper.puro => const [
-        (
-          text: "Puro: put its bin folder first on your PATH, in ~/.zshrc or "
-              "your shell's startup file. Its flutter is there, and runs the "
-              'environment you choose with puro use --global <env>.',
-          command: r'export PATH="$HOME/.puro/bin:$PATH"',
-        ),
-      ],
+      (
+        text:
+            "Puro: put its bin folder first on your PATH, in ~/.zshrc or "
+            "your shell's startup file. Its flutter is there, and runs the "
+            'environment you choose with puro use --global <env>.',
+        command: r'export PATH="$HOME/.puro/bin:$PATH"',
+      ),
+    ],
   };
 }
 
@@ -223,7 +209,6 @@ Future<void> showLegacyInstallNotice(BuildContext context) async {
   await showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    barrierBlurSigma: 0,
     builder: (context) => const LegacyInstallNotice(),
   );
 }
@@ -235,7 +220,7 @@ class LegacyInstallNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      child: ShadDialog.alert(
+      child: UnaDialog.alert(
         title: const Text('App Studio now installs Flutter the standard way'),
         description: const Text(
           'Earlier versions of App Studio kept their own copies of Flutter '
@@ -246,12 +231,11 @@ class LegacyInstallNotice extends StatelessWidget {
           'again.',
         ),
         actions: [
-          ShadButton(
+          UnaButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Continue'),
           ),
         ],
-        child: const DialogBody(),
       ),
     );
   }
@@ -336,8 +320,9 @@ String manualUpdateMessage(ToolStatus status) {
         '${missing.length == 1 ? 'it is' : 'they are'} not installed.$how';
   }
   final candidate = status.bestRejected;
-  final where =
-      candidate?.root == null ? '' : ' in ${prettyPath(candidate!.root!)}';
+  final where = candidate?.root == null
+      ? ''
+      : ' in ${prettyPath(candidate!.root!)}';
   final name = status.spec.displayName;
   final found = candidate?.detectedVersion;
   if (candidate?.fitness == ToolFitness.wrongVersion) {
@@ -365,7 +350,6 @@ Future<void> showManualUpdateDialog(
   await showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    barrierBlurSigma: 0,
     builder: (context) => ManualUpdateDialog(toolchains: toolchains),
   );
 }
@@ -402,12 +386,12 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final pending = widget.toolchains.inventory.needsManualUpdate;
 
     return PopScope(
       canPop: false,
-      child: ShadDialog.alert(
+      child: UnaDialog.alert(
         title: Text(
           pending.every((s) => s.id == ToolId.systemPackages)
               ? 'Install system packages'
@@ -421,52 +405,34 @@ class _ManualUpdateDialogState extends State<ManualUpdateDialog> {
           ', then check again.',
         ),
         actions: [
-          ShadButton.outline(
-            onPressed: quitApp,
-            child: const Text('Quit'),
-          ),
-          ShadButton(
-            enabled: !_checking,
-            onPressed: _checking ? null : () => unawaited(_checkAgain()),
-            leading: _checking
-                ? const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : null,
+          UnaButton.outline(onPressed: quitApp, child: const Text('Quit')),
+          UnaButton(
+            loading: _checking,
+            onPressed: () => unawaited(_checkAgain()),
             child: const Text('Check again'),
           ),
         ],
-        child: DialogBody(
-          child: SizedBox(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_stillNeeded) ...[
-                  ErrorBanner(
-                    message: pending.every(
-                      (s) => s.id == ToolId.systemPackages,
-                    )
-                        ? 'Still missing. Check that the command finished '
+        child: SizedBox(
+          width: double.infinity,
+          child: UnaColumn(
+            gap: GapSize.sm,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_stillNeeded)
+                ErrorBanner(
+                  message: pending.every((s) => s.id == ToolId.systemPackages)
+                      ? 'Still missing. Check that the command finished '
                             'without errors.'
-                        : 'Still out of date. Check that the command '
+                      : 'Still out of date. Check that the command '
                             'finished without errors.',
-                  ),
-                  const ShadGap(3),
-                ],
-                for (final status in pending) ...[
-                  Text(
-                    manualUpdateMessage(status),
-                    style: theme.textTheme.muted,
-                  ),
-                  const ShadGap(2),
-                  if (manualCommandFor(status) case final command?)
-                    CommandBlock(command: command),
-                ],
+                ),
+              for (final status in pending) ...[
+                Text(manualUpdateMessage(status), style: theme.textTheme.muted),
+                if (manualCommandFor(status) case final command?)
+                  CommandBlock(command: command),
               ],
-            ),
+            ],
           ),
         ),
       ),

@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../runner/runner_log.dart';
 import '../../runner/runner_protocol.dart';
@@ -30,20 +29,17 @@ double? _cachedCharWidth;
 /// The advance of one character of the log font. Menlo is monospaced, so the
 /// columns are character counts times this — the way the TUI lays them out.
 double _charWidth() => _cachedCharWidth ??= () {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: 'M',
-          style: TextStyle(
-            fontFamily: kMonoFont,
-            fontSize: kServerLogFontSize,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
-      return width;
-    }();
+  final painter = TextPainter(
+    text: TextSpan(
+      text: 'M',
+      style: TextStyle(fontFamily: kMonoFont, fontSize: kServerLogFontSize),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}();
 
 double get _levelWidth => _kLevelColumns * _charWidth();
 double get _timeWidth => _kTimeColumns * _charWidth();
@@ -100,17 +96,18 @@ final class AppLogSource extends LogSource {
 
 /// The colours a log is drawn in: the TUI's palette — grey debug, blue info,
 /// yellow warnings, red errors, green successes — taken from the app's own
-/// tokens, so it follows the theme like everything else.
+/// tokens, so it follows the theme like everything else. Info is the brand
+/// ink (`tint`), not `primary`, which is a fill and need not read as text.
 class _LogPalette {
-  _LogPalette(ShadColorScheme scheme)
-      : text = scheme.foreground,
-        dim = scheme.mutedForeground,
-        rule = scheme.border,
-        debug = scheme.mutedForeground,
-        info = scheme.primary,
-        warning = scheme.warning,
-        error = scheme.destructive,
-        success = scheme.success;
+  _LogPalette(UnaColorScheme scheme)
+    : text = scheme.foreground,
+      dim = scheme.mutedForeground,
+      rule = scheme.border,
+      debug = scheme.mutedForeground,
+      info = scheme.tint,
+      warning = scheme.warning,
+      error = scheme.destructive,
+      success = scheme.success;
 
   final Color text;
   final Color dim;
@@ -122,21 +119,21 @@ class _LogPalette {
   final Color success;
 
   Color level(RunnerLogLevel level) => switch (level) {
-        RunnerLogLevel.debug => debug,
-        RunnerLogLevel.info => info,
-        RunnerLogLevel.warning => warning,
-        RunnerLogLevel.error || RunnerLogLevel.fatal => error,
-      };
+    RunnerLogLevel.debug => debug,
+    RunnerLogLevel.info => info,
+    RunnerLogLevel.warning => warning,
+    RunnerLogLevel.error || RunnerLogLevel.fatal => error,
+  };
 }
 
 /// The level as the TUI prints it.
 String _levelLabel(RunnerLogLevel level) => switch (level) {
-      RunnerLogLevel.debug => 'debug',
-      RunnerLogLevel.info => 'info',
-      RunnerLogLevel.warning => 'warn',
-      RunnerLogLevel.error => 'error',
-      RunnerLogLevel.fatal => 'fatal',
-    };
+  RunnerLogLevel.debug => 'debug',
+  RunnerLogLevel.info => 'info',
+  RunnerLogLevel.warning => 'warn',
+  RunnerLogLevel.error => 'error',
+  RunnerLogLevel.fatal => 'fatal',
+};
 
 /// What the runner logs, drawn natively rather than as a terminal — and laid
 /// out the way the `serverpod start` TUI draws it, so the two read alike.
@@ -151,7 +148,11 @@ String _levelLabel(RunnerLogLevel level) => switch (level) {
 /// **Output only, and it must stay that way for the keyboard.** A key Flutter
 /// reports as handled never reaches the menu bar, so a log that swallowed keys
 /// took ⌘W and every other menu shortcut with it. Selection is a
-/// [SelectionArea], which answers ⌘C and ⌘A and nothing else.
+/// [UnaSelectionArea] — a [SelectableRegion], as Flutter's own `SelectionArea`
+/// is — which answers ⌘C and ⌘A and nothing else.
+///
+/// It paints no background of its own: it sits in the side panel, on that
+/// panel's surface.
 class ServerLogView extends StatefulWidget {
   const ServerLogView({
     super.key,
@@ -269,8 +270,7 @@ class _ServerLogViewState extends State<ServerLogView> {
       case RunnerOperation():
         // A failed operation is an error as far as the filter goes; a
         // successful one is progress, and stays with the info level.
-        final level =
-            item.success ? RunnerLogLevel.info : RunnerLogLevel.error;
+        final level = item.success ? RunnerLogLevel.info : RunnerLogLevel.error;
         if (!level.isAtLeast(minimum)) return false;
         return query.isEmpty || item.label.toLowerCase().contains(query);
     }
@@ -278,7 +278,6 @@ class _ServerLogViewState extends State<ServerLogView> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ShadTheme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -290,13 +289,11 @@ class _ServerLogViewState extends State<ServerLogView> {
             onLevelChanged: (level) => widget.view.level = level,
           ),
         ),
+        const UnaDivider(margin: EdgeInsets.zero),
         Expanded(
-          child: ColoredBox(
-            color: scheme.background,
-            child: ListenableBuilder(
-              listenable: Listenable.merge([widget.log, widget.view]),
-              builder: (context, _) => _buildBody(context),
-            ),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([widget.log, widget.view]),
+            builder: (context, _) => _buildBody(context),
           ),
         ),
       ],
@@ -309,7 +306,9 @@ class _ServerLogViewState extends State<ServerLogView> {
       _lastCount = rows.length;
       if (_following) _followAfterFrame();
     }
-    final palette = _LogPalette(ShadTheme.of(context).colorScheme);
+    final theme = UnaTheme.of(context);
+    final palette = _LogPalette(theme.colorScheme);
+    final inset = theme.layoutTheme.gap(GapSize.md);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -320,7 +319,7 @@ class _ServerLogViewState extends State<ServerLogView> {
               if (rows.isEmpty)
                 _EmptyLog(message: _emptyMessage())
               else
-                SelectionArea(
+                UnaSelectionArea(
                   child: ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(vertical: 6),
@@ -330,13 +329,15 @@ class _ServerLogViewState extends State<ServerLogView> {
                   ),
                 ),
               if (!_following && rows.isNotEmpty)
-                Positioned(
-                  right: 12,
-                  bottom: 12,
-                  child: ShadButton.secondary(
-                    size: ShadButtonSize.sm,
+                PositionedDirectional(
+                  end: inset,
+                  bottom: inset,
+                  child: UnaButton.secondary(
+                    size: UnaButtonSize.sm,
                     onPressed: _jumpToLatest,
-                    leading: const Icon(LucideIcons.arrowDownToLine, size: 14),
+                    leading: const PhosphorIcon(
+                      PhosphorIconsRegular.downloadSimple,
+                    ),
                     child: const Text('Latest'),
                   ),
                 ),
@@ -348,7 +349,9 @@ class _ServerLogViewState extends State<ServerLogView> {
   }
 
   String _emptyMessage() {
-    if (_query.isNotEmpty) return 'Nothing matches “${_searchController.text}”.';
+    if (_query.isNotEmpty) {
+      return 'Nothing matches “${_searchController.text}”.';
+    }
     switch (widget.source) {
       case ServerLogSource():
         if (_level != LogLevelFilter.debug &&
@@ -363,26 +366,26 @@ class _ServerLogViewState extends State<ServerLogView> {
   }
 
   Widget _buildRow(Object row, _LogPalette palette) => switch (row) {
-        RunnerLogRecord() => _RecordRow(
-            record: row,
-            palette: palette,
-            expanded: _expanded.contains(row),
-            onToggle: () => setState(() {
-              if (!_expanded.remove(row)) _expanded.add(row);
-            }),
-          ),
-        RunnerOperation() => _OperationRow(operation: row, palette: palette),
-        final String line => _LineRow(line: line, palette: palette),
-        _ => const SizedBox.shrink(),
-      };
+    RunnerLogRecord() => _RecordRow(
+      record: row,
+      palette: palette,
+      expanded: _expanded.contains(row),
+      onToggle: () => setState(() {
+        if (!_expanded.remove(row)) _expanded.add(row);
+      }),
+    ),
+    RunnerOperation() => _OperationRow(operation: row, palette: palette),
+    final String line => _LineRow(line: line, palette: palette),
+    _ => const SizedBox.shrink(),
+  };
 }
 
 TextStyle _mono(Color color) => TextStyle(
-      fontFamily: kMonoFont,
-      fontSize: kServerLogFontSize,
-      height: 1.45,
-      color: color,
-    );
+  fontFamily: kMonoFont,
+  fontSize: kServerLogFontSize,
+  height: 1.45,
+  color: color,
+);
 
 String _clock(DateTime time) {
   final local = time.toLocal();
@@ -410,18 +413,18 @@ class _Gutter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(width: _levelWidth, child: lead),
-          SizedBox(width: _gap),
-          SizedBox(
-            width: _timeWidth,
-            child: Text(_clock(time), style: _mono(dim)),
-          ),
-          SizedBox(width: _gap),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(width: _levelWidth, child: lead),
+      SizedBox(width: _gap),
+      SizedBox(
+        width: _timeWidth,
+        child: Text(_clock(time), style: _mono(dim)),
+      ),
+      SizedBox(width: _gap),
+    ],
+  );
 }
 
 /// One structured log record: `level  time  message`, then its error and a
@@ -478,10 +481,7 @@ class _RecordRow extends StatelessWidget {
                     children: [
                       TextSpan(text: record.message),
                       if (record.scope case final scope?)
-                        TextSpan(
-                          text: '  $scope',
-                          style: _mono(palette.dim),
-                        ),
+                        TextSpan(text: '  $scope', style: _mono(palette.dim)),
                     ],
                   ),
                   style: _mono(messageColor),
@@ -500,8 +500,9 @@ class _RecordRow extends StatelessWidget {
                       padding: EdgeInsets.only(left: _charWidth() * 2),
                       child: Text(
                         stack,
-                        style: _mono(palette.dim)
-                            .copyWith(fontSize: kServerLogFontSize - 1),
+                        style: _mono(
+                          palette.dim,
+                        ).copyWith(fontSize: kServerLogFontSize - 1),
                       ),
                     ),
                 ],
@@ -538,7 +539,8 @@ class _StackTraceToggleState extends State<_StackTraceToggle> {
 
   @override
   Widget build(BuildContext context) {
-    final label = '${widget.expanded ? '▾' : '▸'} ${widget.lines}-line stack '
+    final label =
+        '${widget.expanded ? '▾' : '▸'} ${widget.lines}-line stack '
         'trace';
     return SelectionContainer.disabled(
       child: MouseRegion(
@@ -551,8 +553,9 @@ class _StackTraceToggleState extends State<_StackTraceToggle> {
           child: Text(
             label,
             style: _mono(widget.color).copyWith(
-              decoration:
-                  _hovered ? TextDecoration.underline : TextDecoration.none,
+              decoration: _hovered
+                  ? TextDecoration.underline
+                  : TextDecoration.none,
               decorationColor: widget.color,
             ),
           ),
@@ -591,8 +594,10 @@ class _OperationRow extends StatelessWidget {
         children: [
           _Gutter(
             lead: Center(
-              child: Icon(
-                operation.success ? LucideIcons.check : LucideIcons.x,
+              child: PhosphorIcon(
+                operation.success
+                    ? PhosphorIconsBold.check
+                    : PhosphorIconsBold.x,
                 size: kServerLogFontSize + 1,
                 color: color,
               ),
@@ -612,8 +617,10 @@ class _OperationRow extends StatelessWidget {
                   children: [
                     ConstrainedBox(
                       constraints: BoxConstraints(
-                        maxWidth: (constraints.maxWidth - _gap - minRule)
-                            .clamp(0, double.infinity),
+                        maxWidth: (constraints.maxWidth - _gap - minRule).clamp(
+                          0,
+                          double.infinity,
+                        ),
                       ),
                       child: label,
                     ),
@@ -639,9 +646,9 @@ class _LineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: _kRowPadding,
-        child: Text(line, style: _mono(palette.text)),
-      );
+    padding: _kRowPadding,
+    child: Text(line, style: _mono(palette.text)),
+  );
 }
 
 class _EmptyLog extends StatelessWidget {
@@ -651,10 +658,11 @@ class _EmptyLog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = ShadTheme.of(context).textTheme;
+    final theme = UnaTheme.of(context);
+    final textTheme = theme.textTheme;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(theme.layoutTheme.gap(GapSize.xl)),
         child: Text(
           message,
           textAlign: TextAlign.center,
@@ -681,81 +689,41 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ShadTheme.of(context).colorScheme;
+    final theme = UnaTheme.of(context);
     final level = this.level;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: scheme.background,
-        border: Border(bottom: paneBorderSide(scheme.border)),
-      ),
-      child: Row(
+    return Padding(
+      padding: EdgeInsets.all(theme.layoutTheme.gap(GapSize.sm)),
+      child: UnaRow(
+        gap: GapSize.sm,
         children: [
+          // Escape clears the search (`clearOnEscape`) rather than leaving it
+          // applied and invisible once focus has moved on.
           Expanded(
-            child: Shortcuts(
-              // Escape clears the search rather than leaving it applied and
-              // invisible once focus has moved on.
-              shortcuts: const {
-                SingleActivator(LogicalKeyboardKey.escape): _ClearIntent(),
-              },
-              child: Actions(
-                actions: {
-                  _ClearIntent: CallbackAction<_ClearIntent>(
-                    onInvoke: (_) {
-                      searchController.clear();
-                      return null;
-                    },
-                  ),
-                },
-                child: ShadInput(
-                  controller: searchController,
-                  placeholder: const Text('Search the log'),
-                  leading: Icon(
-                    LucideIcons.search,
-                    size: 14,
-                    color: scheme.mutedForeground,
-                  ),
-                  trailing: searchController.text.isEmpty
-                      ? null
-                      : ShadIconButton.ghost(
-                          width: 20,
-                          height: 20,
-                          padding: EdgeInsets.zero,
-                          onPressed: searchController.clear,
-                          icon: const Icon(LucideIcons.x, size: 12),
-                        ),
-                ),
-              ),
+            child: UnaSearchField(
+              controller: searchController,
+              placeholder: const Text('Search the log'),
             ),
           ),
-          if (level != null) ...[
-            const SizedBox(width: 6),
-            ShadTooltip(
+          if (level != null)
+            UnaTooltip(
               builder: (context) =>
                   const Text('Show this level and everything above it'),
-              child: ShadSelect<LogLevelFilter>(
-                // Keyed on the value: the Logs menu sets the level too, and
-                // `initialValue` is only read once.
-                key: ValueKey(level),
-                initialValue: level,
+              // Controlled: the Logs menu sets the level too.
+              child: UnaSelect<LogLevelFilter>(
+                value: level,
                 minWidth: 120,
                 onChanged: (value) {
                   if (value != null) onLevelChanged(value);
                 },
                 options: [
                   for (final option in LogLevelFilter.values)
-                    ShadOption(value: option, child: Text(option.label)),
+                    UnaSelectOption(value: option, child: Text(option.label)),
                 ],
                 selectedOptionBuilder: (context, value) => Text(value.label),
               ),
             ),
-          ],
         ],
       ),
     );
   }
-}
-
-class _ClearIntent extends Intent {
-  const _ClearIntent();
 }

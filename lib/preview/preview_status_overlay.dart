@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
-import '../theme/app_theme.dart';
 import 'preview_phase.dart';
 
 /// Full-bleed status layer drawn over the phone (or desktop) preview surface.
@@ -63,19 +62,20 @@ class PreviewStatusOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!_visible) return const SizedBox.shrink();
 
-    final textTheme = ShadTheme.of(context).textTheme;
+    final theme = UnaTheme.of(context);
+    final textTheme = theme.textTheme;
 
     return Positioned.fill(
       child: ColoredBox(
-        color: const Color(0xFF12122A),
+        color: theme.colorScheme.background,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final artSize = (constraints.biggest.shortestSide * 0.5).clamp(
               96.0,
               280.0,
             );
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
+            return UnaPadding.symmetric(
+              horizontal: 7,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -92,32 +92,25 @@ class PreviewStatusOverlay extends StatelessWidget {
                       gaplessPlayback: true,
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const Gap.lg(),
                   Text(
                     _title,
                     textAlign: TextAlign.center,
-                    style: textTheme.small
-                        .copyWith(
-                          color: Colors.white.withValues(alpha: 0.94),
-                          height: 1.35,
-                        )
-                        .semibold,
+                    style: textTheme.large.copyWith(
+                      color: theme.colorScheme.foreground,
+                    ),
                   ),
-                  if (_detail != null) ...[
-                    const SizedBox(height: 8),
+                  if (_detail case final detail?) ...[
+                    const Gap.sm(),
                     Text(
-                      _detail!,
+                      detail,
                       textAlign: TextAlign.center,
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.small.copyWith(
-                        color: Colors.white.withValues(alpha: 0.62),
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
+                      style: textTheme.muted,
                     ),
                   ],
-                  const SizedBox(height: 16),
+                  const Gap.lg(),
                   SizedBox(
                     height: _footerSlotHeight,
                     width: artSize * 0.55,
@@ -132,21 +125,17 @@ class PreviewStatusOverlay extends StatelessWidget {
     );
   }
 
-  Widget _buildFooter(ShadTextTheme textTheme) {
+  Widget _buildFooter(UnaTextTheme textTheme) {
     if (_isError) return const SizedBox.shrink();
     if (phase.isStopped) {
       return Center(
         child: Text(
           'System stopped',
           textAlign: TextAlign.center,
-          style: textTheme.small.copyWith(
-            color: Colors.white.withValues(alpha: 0.62),
-            fontSize: 12,
-            height: 1.0,
-          ),
+          style: textTheme.muted,
         ),
       );
     }
-    return const Center(child: ShadProgress(value: null, minHeight: 3));
+    return const Center(child: UnaProgressBar());
   }
 }

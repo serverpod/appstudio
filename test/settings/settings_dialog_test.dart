@@ -1,17 +1,17 @@
 import 'package:appstudio/agent/agent_controller.dart';
 import 'package:appstudio/process/serverpod_process.dart';
 import 'package:appstudio/session/project_session.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/toolchain/toolchain_controller.dart';
 import 'package:appstudio/ui/settings/providers_settings_pane.dart';
 import 'package:appstudio/ui/settings/settings_dialog.dart';
 import 'package:appstudio/ui/toolchain/manage_tools_pane.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/agent_flag.dart';
+import '../support/una_test_app.dart';
 import '../support/toolchain_support.dart';
 
 /// Providers and Tools used to be separate dialogs behind unrelated menus.
@@ -43,9 +43,8 @@ void main() {
 
   Future<void> pump(WidgetTester tester, SettingsTab tab) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
+      testApp(
+        UnaScaffold(
           body: SettingsDialog(
             agent: agent,
             toolchains: toolchains,
@@ -77,7 +76,7 @@ void main() {
     // One pane left, so no tab strip: a single tab is a button that does
     // nothing.
     expect(find.text('Providers'), findsNothing);
-    expect(find.byType(ShadTabs<SettingsTab>), findsNothing);
+    expect(find.byType(UnaTabs<SettingsTab>), findsNothing);
     expect(find.text('Settings'), findsOneWidget);
   }, skip: skipWhenAgentOn);
 
@@ -116,5 +115,62 @@ void main() {
     await pump(tester, SettingsTab.providers);
 
     expect(find.text('Done'), findsOneWidget);
+  });
+
+  /// The dialog's own panel, not the full-window route it is centred in.
+  Rect surface(WidgetTester tester) => tester.getRect(
+    find
+        .descendant(
+          of: find.byType(UnaDialog),
+          matching: find.byType(BackdropSurface),
+        )
+        .first,
+  );
+
+  /// Opens the dialog the way the app does, in a window of [size].
+  Future<void> open(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
+            onPressed: () => showSettingsDialog(
+              context,
+              agent: agent,
+              toolchains: toolchains,
+              initialTab: SettingsTab.tools,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  testWidgets('fits the window before a project is open', (tester) async {
+    // Settings opens over the start page too, where the window is short. The
+    // pane gives up height there, rather than the dialog overflowing.
+    await open(tester, const Size(720, 480));
+
+    expect(tester.takeException(), isNull);
+    final dialog = surface(tester);
+    expect(dialog.height, lessThanOrEqualTo(480));
+    expect(dialog.width, lessThanOrEqualTo(700));
+    expect(find.text('Done'), findsOneWidget);
+  });
+
+  testWidgets('fits within 800×800 over a project', (tester) async {
+    await open(tester, const Size(830, 930));
+
+    expect(tester.takeException(), isNull);
+    final dialog = surface(tester);
+    expect(dialog.height, lessThanOrEqualTo(800));
+    expect(dialog.width, lessThanOrEqualTo(800));
   });
 }

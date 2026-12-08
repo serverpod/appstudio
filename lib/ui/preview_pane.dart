@@ -1,17 +1,14 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 import 'package:webview_cef/webview_cef.dart';
 
-import '../platform/compact_window.dart';
-import '../preview/phone_chassis_painter.dart';
+import '../preview/device_chassis_painter.dart';
 import '../preview/preview_bootstrap.dart';
 import '../preview/preview_cache_purge.dart';
 import '../preview/preview_device.dart';
-import '../preview/preview_hero_gradient.dart';
 import '../preview/preview_mode_controller.dart';
 import '../preview/preview_phase.dart';
 import '../preview/preview_screenshot_server.dart';
@@ -20,8 +17,6 @@ import '../preview/registration_code_toast.dart';
 import '../preview/preview_surface_sync.dart';
 import '../preview/preview_theme.dart';
 import '../process/serverpod_process.dart';
-import '../theme/app_theme.dart';
-import 'preview_header_bars.dart';
 
 /// The project the shared CEF profile last served.
 ///
@@ -40,12 +35,15 @@ class PreviewPane extends StatefulWidget {
     super.key,
     required this.process,
     required this.mode,
-    this.gradientAnimating = false,
+    this.onWindowDrag,
   });
 
   final ServerpodProcessController process;
   final PreviewModeController mode;
-  final bool gradientAnimating;
+
+  /// Moves the window from the device's top bezel. Null where the window has
+  /// a title bar to move it by.
+  final VoidCallback? onWindowDrag;
 
   @override
   State<PreviewPane> createState() => PreviewPaneState();
@@ -63,7 +61,7 @@ class PreviewPaneState extends State<PreviewPane> {
   /// app's URL, and an app relaunched by it can come back on another port.
   Uri? _loadedUrl;
 
-  late PreviewViewMode _lastViewMode;
+  late PreviewView _lastView;
   late Brightness _lastModeBrightness;
   int _surfaceSyncGeneration = 0;
   int _revealGeneration = 0;
@@ -125,7 +123,7 @@ class PreviewPaneState extends State<PreviewPane> {
   void initState() {
     super.initState();
     widget.process.addListener(_onProcessChanged);
-    _lastViewMode = widget.mode.viewMode;
+    _lastView = widget.mode.view;
     _lastModeBrightness = widget.mode.previewBrightness;
     widget.mode.addListener(_onModeChanged);
     previewCaptureSlot.attach(_capture);
@@ -202,8 +200,8 @@ class PreviewPaneState extends State<PreviewPane> {
   void _onModeChanged() {
     if (!mounted) return;
     final mode = widget.mode;
-    if (mode.viewMode != _lastViewMode) {
-      _lastViewMode = mode.viewMode;
+    if (mode.view != _lastView) {
+      _lastView = mode.view;
       _requestSurfaceSync();
     }
     if (mode.previewBrightness != _lastModeBrightness) {
@@ -224,15 +222,10 @@ class PreviewPaneState extends State<PreviewPane> {
     _surfaceSyncGeneration++;
     final generation = _surfaceSyncGeneration;
 
-    final viewMode = widget.mode.viewMode;
-    final phoneViewport = viewMode.displayMode == PreviewDisplayMode.phone
-        ? previewPhoneViewport(viewMode.orientation)
-        : null;
-
     await burstSyncPreviewSurface(
       controller,
       context: context,
-      phoneViewport: phoneViewport,
+      phoneViewport: widget.mode.view.viewport,
       isCancelled: () => !mounted || generation != _surfaceSyncGeneration,
     );
   }
@@ -322,20 +315,15 @@ class PreviewPaneState extends State<PreviewPane> {
     }
   }
 
-  /// The size the browser is created at: the phone's viewport, or on desktop
-  /// the room this pane has under its header.
+  /// The size the browser is created at: the device's viewport, or on
+  /// desktop the room this pane has.
   Size _initialSurfaceSize() {
     Size? available;
-    if (mounted && !widget.mode.compactWindow) {
+    if (mounted) {
       final box = context.findRenderObject();
-      if (box is RenderBox && box.hasSize) {
-        available = Size(box.size.width, box.size.height - kPaneHeaderHeight);
-      }
+      if (box is RenderBox && box.hasSize) available = box.size;
     }
-    return previewInitialSurfaceSize(
-      widget.mode.viewMode,
-      available: available,
-    );
+    return previewInitialSurfaceSize(widget.mode.view, available: available);
   }
 
   /// Read without subscribing: this runs outside build, and may run from
@@ -479,123 +467,38 @@ class PreviewPaneState extends State<PreviewPane> {
 
   @override
   Widget build(BuildContext context) {
-    final mode = widget.mode;
-    final viewport = previewPhoneViewport(mode.viewMode.orientation);
+    final view = widget.mode.view;
     final registrationCode = widget.process.registrationCode;
+    final toast = registrationCode == null
+        ? null
+        : Positioned(
+            top: 32,
+            left: 12,
+            right: 12,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: RegistrationCodeToast(
+                code: registrationCode,
+                onDismiss: widget.process.dismissRegistrationCode,
+              ),
+            ),
+          );
 
-    if (mode.compactWindow) {
-      return _buildCompactWindow(
-        viewport: viewport,
-        registrationCode: registrationCode,
+    if (!view.isDevice) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [_buildSurfaceStack(view), ?toast],
       );
     }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        PreviewHeaderBar(
-          previewBrightness: mode.previewBrightness,
-          viewMode: mode.viewMode,
-          minimized: mode.minimized,
-          onPreviewThemeChanged: mode.setPreviewBrightness,
-          onViewModeChanged: mode.setViewMode,
-          onToggleMinimized: mode.toggleMinimized,
-        ),
-        Expanded(
-          child: Stack(
-            children: [
-              PreviewHeroGradient(
-                animating: widget.gradientAnimating,
-                child: _buildBody(viewport: viewport),
-              ),
-              // Floats over the whole preview area — including the CEF surface
-              // — rather than inside the phone frame.
-              if (registrationCode != null)
-                Positioned(
-                  top: 32,
-                  left: 12,
-                  right: 12,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: RegistrationCodeToast(
-                      code: registrationCode,
-                      onDismiss: widget.process.dismissRegistrationCode,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
+    return DeviceViewport(
+      view: view,
+      onWindowDrag: widget.onWindowDrag,
+      overlay: toast,
+      child: _buildSurfaceStack(view),
     );
   }
 
-  /// The bare frame plus a floating control bar, on a transparent window.
-  ///
-  /// No header, no gradient: everything painted here shows on the user's
-  /// desktop. The frame is the window — its edges move it, its corners resize
-  /// it — so the handles ride on the frame's own aspect box, where they line
-  /// up with the drawn bezel at every window size.
-  Widget _buildCompactWindow({
-    required Size viewport,
-    String? registrationCode,
-  }) {
-    final mode = widget.mode;
-    return Padding(
-      padding: const EdgeInsets.all(kCompactFrameMargin),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _PhonePreviewViewport(
-              viewport: viewport,
-              padding: EdgeInsets.zero,
-              overlay: Stack(
-                children: [
-                  _CompactWindowHandles(mode: mode),
-                  if (registrationCode != null)
-                    Positioned(
-                      top: 32,
-                      left: 12,
-                      right: 12,
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: RegistrationCodeToast(
-                          code: registrationCode,
-                          onDismiss: widget.process.dismissRegistrationCode,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              child: _buildSurfaceStack(viewport: viewport),
-            ),
-          ),
-          const SizedBox(height: kCompactBarGap),
-          CompactControlBar(
-            status: widget.process.status,
-            viewMode: mode.viewMode,
-            previewBrightness: mode.previewBrightness,
-            onViewModeChanged: mode.setViewMode,
-            onPreviewThemeChanged: mode.setPreviewBrightness,
-            onExpand: mode.expand,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBody({required Size viewport}) {
-    final framed = _buildSurfaceStack(viewport: viewport);
-
-    if (widget.mode.viewMode.displayMode == PreviewDisplayMode.desktop) {
-      return framed;
-    }
-
-    return _PhonePreviewViewport(viewport: viewport, child: framed);
-  }
-
-  Widget _buildSurfaceStack({required Size viewport}) {
+  Widget _buildSurfaceStack(PreviewView view) {
     final controller = _controller;
     final phase = widget.process.phase;
     final processError = widget.process.error;
@@ -611,13 +514,9 @@ class PreviewPaneState extends State<PreviewPane> {
           if (!ready) {
             return const ColoredBox(color: Color(0xFF12122A));
           }
-          final viewMode = widget.mode.viewMode;
-          final phoneViewport = viewMode.displayMode == PreviewDisplayMode.phone
-              ? viewport
-              : null;
           return PreviewSurfaceSync(
             controller: controller,
-            explicitSize: phoneViewport,
+            explicitSize: view.viewport,
             child: controller.webviewWidget,
           );
         },
@@ -630,9 +529,8 @@ class PreviewPaneState extends State<PreviewPane> {
     // down to whole pixels and leaves a transparent sliver along the screen's
     // edge. Kept clear of the edge, the backdrop lets the bezel show there,
     // not a bright line beside a dark app.
-    final inset = widget.mode.viewMode.displayMode == PreviewDisplayMode.desktop
-        ? 0.0
-        : 2 / MediaQuery.devicePixelRatioOf(context);
+    final inset =
+        view.isDevice ? 2 / MediaQuery.devicePixelRatioOf(context) : 0.0;
 
     return Stack(
       fit: StackFit.expand,
@@ -659,189 +557,112 @@ class PreviewPaneState extends State<PreviewPane> {
   }
 }
 
-/// Move/resize hit areas riding on the phone frame's bezel.
+/// A phone or a tablet, drawn at the frame's natural size and scaled to fill
+/// the box it is given — which the window's geometry made the frame's own
+/// size times its scale, so nothing is letterboxed.
 ///
-/// Edges move the window, corners resize it; both hand the drag to the native
-/// side on the first pan event, which then tracks the mouse itself — Dart
-/// deltas would be measured against a window that is moving under them.
-class _CompactWindowHandles extends StatelessWidget {
-  const _CompactWindowHandles({required this.mode});
-
-  final PreviewModeController mode;
-
-  /// Covers the 10px bezel with a little slop inward.
-  static const _edgeThickness = 14.0;
-  static const _cornerSize = 26.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Positioned(
-          top: 0,
-          left: _cornerSize,
-          right: _cornerSize,
-          height: _edgeThickness,
-          child: _moveHandle(),
-        ),
-        Positioned(
-          bottom: 0,
-          left: _cornerSize,
-          right: _cornerSize,
-          height: _edgeThickness,
-          child: _moveHandle(),
-        ),
-        Positioned(
-          left: 0,
-          top: _cornerSize,
-          bottom: _cornerSize,
-          width: _edgeThickness,
-          child: _moveHandle(),
-        ),
-        Positioned(
-          right: 0,
-          top: _cornerSize,
-          bottom: _cornerSize,
-          width: _edgeThickness,
-          child: _moveHandle(),
-        ),
-        _corner(top: 0, left: 0, corner: CompactResizeCorner.topLeft),
-        _corner(top: 0, right: 0, corner: CompactResizeCorner.topRight),
-        _corner(bottom: 0, left: 0, corner: CompactResizeCorner.bottomLeft),
-        _corner(bottom: 0, right: 0, corner: CompactResizeCorner.bottomRight),
-      ],
-    );
-  }
-
-  Widget _moveHandle() {
-    return MouseRegion(
-      cursor: SystemMouseCursors.grab,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (_) => mode.startWindowDrag(),
-      ),
-    );
-  }
-
-  Widget _corner({
-    double? top,
-    double? bottom,
-    double? left,
-    double? right,
-    required CompactResizeCorner corner,
-  }) {
-    return Positioned(
-      top: top,
-      bottom: bottom,
-      left: left,
-      right: right,
-      width: _cornerSize,
-      height: _cornerSize,
-      // On macOS the diagonal resize cursor comes from AppKit via the
-      // controller — the macOS engine maps no diagonal SystemMouseCursors
-      // (they fall back to the arrow), and `basic` here keeps the framework
-      // from re-asserting a grab cursor while the pointer sits on the corner.
-      // The Windows engine has them, so Windows asks for one directly.
-      child: MouseRegion(
-        cursor: defaultTargetPlatform == TargetPlatform.windows
-            ? switch (corner) {
-                CompactResizeCorner.topLeft ||
-                CompactResizeCorner.bottomRight =>
-                  SystemMouseCursors.resizeUpLeftDownRight,
-                CompactResizeCorner.topRight ||
-                CompactResizeCorner.bottomLeft =>
-                  SystemMouseCursors.resizeUpRightDownLeft,
-              }
-            : SystemMouseCursors.basic,
-        onEnter: (_) => mode.showResizeCursor(corner),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onPanStart: (_) => mode.startWindowResize(corner),
-        ),
-      ),
-    );
-  }
-}
-
-class _PhonePreviewViewport extends StatelessWidget {
-  const _PhonePreviewViewport({
-    required this.viewport,
+/// The page inside is always the device's viewport in CSS pixels: a tablet
+/// scaled to fit the screen is scaled as a picture, and the app inside it
+/// lays out as it would on the real device.
+class DeviceViewport extends StatelessWidget {
+  const DeviceViewport({
+    super.key,
+    required this.view,
     required this.child,
-    this.padding = const EdgeInsets.all(previewPhonePreviewPadding),
+    this.onWindowDrag,
     this.overlay,
   });
 
-  final Size viewport;
+  final PreviewView view;
   final Widget child;
-  final EdgeInsets padding;
 
-  /// Drawn over the frame, in the aspect box's own coordinates — which match
-  /// the frame exactly, since the [FittedBox] fills the box edge to edge.
+  /// Moves the window from the device's top bezel, when the window has no
+  /// title bar of its own.
+  final VoidCallback? onWindowDrag;
+
+  /// Drawn over the device, unscaled.
   final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
-    final frameSize = previewPhoneFrameSize(
-      viewport.width > viewport.height
-          ? PreviewOrientation.landscape
-          : PreviewOrientation.portrait,
-    );
+    final spec = view.spec!;
+    final frame = view.frame!;
+    final viewport = view.viewport!;
+    final drag = onWindowDrag;
 
-    Widget content = FittedBox(
-      fit: BoxFit.contain,
-      child: SizedBox(
-        width: frameSize.width,
-        height: frameSize.height,
-        child: _PhoneDeviceFrame(
-          viewport: viewport,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        FittedBox(
+          fit: BoxFit.contain,
           child: SizedBox(
-            width: viewport.width,
-            height: viewport.height,
-            child: child,
+            width: frame.width,
+            height: frame.height,
+            child: Stack(
+              children: [
+                _DeviceFrame(
+                  spec: spec,
+                  landscape: view.isLandscape,
+                  child: SizedBox(
+                    width: viewport.width,
+                    height: viewport.height,
+                    child: child,
+                  ),
+                ),
+                if (drag != null)
+                  Positioned(
+                    key: const ValueKey('device-drag-area'),
+                    top: 0,
+                    left: spec.outerRadius,
+                    right: spec.outerRadius,
+                    height: spec.bezel + spec.overhang,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanStart: (_) => drag(),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    if (overlay != null) {
-      content = Stack(fit: StackFit.expand, children: [content, overlay!]);
-    }
-
-    return Padding(
-      padding: padding,
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: frameSize.width / frameSize.height,
-          child: content,
-        ),
-      ),
+        ?overlay,
+      ],
     );
   }
 }
 
-class _PhoneDeviceFrame extends StatelessWidget {
-  const _PhoneDeviceFrame({required this.viewport, required this.child});
+class _DeviceFrame extends StatelessWidget {
+  const _DeviceFrame({
+    required this.spec,
+    required this.landscape,
+    required this.child,
+  });
 
-  final Size viewport;
+  final DeviceSpec spec;
+  final bool landscape;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final isDarkShell = ShadTheme.of(context).brightness == Brightness.dark;
-    final landscape = viewport.width > viewport.height;
-    const inset = previewPhoneBezel + previewPhoneHardwareOverhang;
-    final screenRadius = BorderRadius.circular(previewPhoneCornerRadius);
+    final isDarkShell = UnaTheme.of(context).brightness == Brightness.dark;
+    final inset = spec.bezel + spec.overhang;
+    final screenRadius = BorderRadius.circular(spec.screenRadius);
 
     return CustomPaint(
-      painter: PhoneChassisPainter(landscape: landscape, dark: isDarkShell),
+      painter: DeviceChassisPainter(
+        spec: spec,
+        landscape: landscape,
+        dark: isDarkShell,
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(inset),
+        padding: EdgeInsets.all(inset),
         child: DecoratedBox(
           // The glass edge: a hairline over the screen where it meets the
           // bezel, which is what makes the screen read as set into the body.
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
             borderRadius: screenRadius,
-            border: Border.all(color: Colors.black.withValues(alpha: 0.7)),
+            border: Border.all(color: const Color(0xB3000000)),
           ),
           child: ClipRRect(borderRadius: screenRadius, child: child),
         ),

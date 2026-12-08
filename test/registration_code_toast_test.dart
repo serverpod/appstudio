@@ -1,9 +1,10 @@
 import 'package:appstudio/preview/registration_code_toast.dart';
-import 'package:appstudio/theme/app_theme.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import 'support/una_test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,11 +15,11 @@ void main() {
     clipboardCalls = [];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        clipboardCalls.add(call);
-      }
-      return null;
-    });
+          if (call.method == 'Clipboard.setData') {
+            clipboardCalls.add(call);
+          }
+          return null;
+        });
   });
 
   tearDown(() {
@@ -32,9 +33,8 @@ void main() {
     VoidCallback? onDismiss,
   }) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
+      testApp(
+        UnaScaffold(
           body: RegistrationCodeToast(
             code: code,
             onDismiss: onDismiss ?? () {},
@@ -77,9 +77,8 @@ void main() {
 
   testWidgets('fits a narrow preview pane', (tester) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
+      testApp(
+        UnaScaffold(
           body: SizedBox(
             width: 260,
             child: RegistrationCodeToast(code: '48775957', onDismiss: () {}),
@@ -96,7 +95,7 @@ void main() {
     var dismissed = 0;
     await pumpToast(tester, onDismiss: () => dismissed++);
 
-    await tester.tap(find.byIcon(LucideIcons.x));
+    await tester.tap(find.byIcon(PhosphorIconsRegular.x));
     await tester.pump();
 
     expect(dismissed, 1);

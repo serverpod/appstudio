@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:appstudio/preview/preview_phase.dart';
 import 'package:appstudio/process/serverpod_process.dart';
 import 'package:appstudio/runner/runner_actions_view.dart';
+import 'package:appstudio/runner/runner_discovery.dart';
 import 'package:appstudio/runner/runner_ownership.dart';
 import 'package:appstudio/runner/runner_protocol.dart';
 import 'package:appstudio/runner/server_status.dart';
@@ -38,6 +39,9 @@ void main() {
   /// `serverpod runner start` exits non-zero and no runner answers.
   var launchFails = false;
 
+  /// What a failing `serverpod runner start` prints.
+  var failedLaunchOutput = ['The project failed to build.'];
+
   /// Stands a fake runner up the way `serverpod runner start` would, and
   /// reports the CLI as having exited cleanly once it answers.
   Future<RunnerLaunch> launcher({
@@ -47,7 +51,7 @@ void main() {
     launches++;
     if (launchFails) {
       return RunnerLaunch(
-        output: Stream.fromIterable(['The project failed to build.']),
+        output: Stream.fromIterable(failedLaunchOutput),
         exitCode: Future.value(1),
         kill: () {},
       );
@@ -84,6 +88,7 @@ void main() {
     launches = 0;
     launchedSnapshot = {};
     launchFails = false;
+    failedLaunchOutput = ['The project failed to build.'];
     session = ProjectSession();
     process = ServerpodProcessController(
       toolchains: await emptyToolchainController(),
@@ -198,6 +203,52 @@ void main() {
       expect(process.phase, PreviewPhase.failed);
       expect(process.error, contains('stopped unexpectedly'));
     });
+
+    test('a failure shows what the runner said, not its exit code', () async {
+      final runner = await projectWithRunner();
+      await open(runner);
+      const reason = 'The database went away.';
+
+      runner.emit(logEvent(reason, level: 'error'));
+      await until(
+        () => process.log.serverItems
+            .whereType<RunnerLogRecord>()
+            .any((r) => r.message == reason),
+      );
+      await runner.stopRunner(exitCode: 1);
+      await until(() => process.state == ProcessState.idle);
+
+      expect(process.error, reason);
+      expect(process.serverStatus().detail, reason);
+      // The log keeps the exit code, and the runner's line only once.
+      final messages = process.log.serverItems
+          .whereType<RunnerLogRecord>()
+          .map((r) => r.message);
+      expect(messages, contains(contains('exit code 1')));
+      expect(messages.where((m) => m == reason), hasLength(1));
+    });
+
+    test('an old error is not taken for the reason', () async {
+      final runner = await projectWithRunner();
+      await open(runner);
+
+      runner.emit({
+        ...logEvent('Endpoint failed', level: 'error'),
+        'time': DateTime.now()
+            .subtract(kRunnerExitReasonWindow * 2)
+            .toUtc()
+            .toIso8601String(),
+      });
+      await until(
+        () => process.log.serverItems
+            .whereType<RunnerLogRecord>()
+            .any((r) => r.message == 'Endpoint failed'),
+      );
+      await runner.stopRunner(exitCode: 1);
+      await until(() => process.state == ProcessState.idle);
+
+      expect(process.error, contains('exit code 1'));
+    });
   });
 
   // An agent following the project's AGENTS.md runs `serverpod runner start`
@@ -261,6 +312,41 @@ void main() {
       expect(runner.calls, contains('snapshot'));
       expect(launches, 1);
       expect(process.ownsRunner, isFalse);
+    });
+
+    // A runner refused at startup — a port held by something that is not a
+    // runner — dies before App Studio can attach, so the reason is only in
+    // its log file. This is the path that case takes in practice.
+    test('a start refused before attach shows the runner\'s logged error',
+        () async {
+      launchFails = true;
+      final pid = FakeRunner.fakePid(7);
+      failedLaunchOutput = [
+        'ERROR: The runner (pid $pid) stopped during startup with exit code 1.',
+      ];
+      const refusal = 'The api server port 8080 is in use by something that '
+          'is not a Serverpod runner. Free it, or change the port in '
+          'config/development.yaml.';
+      final root = await FakeRunner.createProject();
+      addTearDown(() => root.delete(recursive: true));
+      final logFile = File(runnerLogPath(FakeRunner.serverDirOf(root)));
+      await logFile.parent.create(recursive: true);
+      await logFile.writeAsString(
+        '--- serverpod runner $pid started ---\n'
+        '2026-11-26T16:20:58.530000 [INFO] Starting server in watch mode...\n'
+        '2026-11-26T16:20:58.536156 [ERROR] $refusal\n',
+      );
+
+      await session.openPath(root.path);
+      await until(() => process.phase == PreviewPhase.failed);
+
+      expect(process.error, refusal);
+      expect(
+        process.log.serverItems
+            .whereType<RunnerLogRecord>()
+            .map((r) => r.message),
+        contains(contains('exited with code 1')),
+      );
     });
 
     // A stop is a quit, an update or a project switch: App Studio is done with

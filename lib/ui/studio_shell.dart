@@ -1,17 +1,13 @@
 import 'dart:async';
-import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show clampDouble;
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
 
 import '../agent/agent_controller.dart';
 import '../preview/preview_mode_controller.dart';
-import '../preview/preview_phase.dart';
+import '../preview/project_window_controller.dart';
 import '../process/serverpod_process.dart';
 import '../session/external_editors_view.dart';
 import '../session/project_session.dart';
-import '../theme/app_theme.dart';
 import '../theme/theme_controller.dart';
 import '../toolchain/toolchain_controller.dart';
 import 'new_project_dialog.dart';
@@ -19,10 +15,10 @@ import 'preview_pane.dart';
 import 'settings/settings_dialog.dart';
 import '../cloud/cloud_publish.dart';
 import 'start_page.dart';
-import 'studio_toolbar.dart';
-import 'left_pane.dart';
+import 'panel/log_panel.dart';
+import 'panel/project_window_layout.dart';
+import 'panel/side_panel.dart';
 import 'server_log/log_view_controller.dart';
-import 'server_log/server_log_view.dart';
 
 class StudioShell extends StatefulWidget {
   const StudioShell({
@@ -36,6 +32,7 @@ class StudioShell extends StatefulWidget {
     required this.themeController,
     required this.previewMode,
     required this.logView,
+    required this.window,
   });
 
   final ToolchainController toolchains;
@@ -51,13 +48,15 @@ class StudioShell extends StatefulWidget {
   /// menu, which is now the only way to toggle it.
   final LogViewController logView;
 
+  /// Where the panel and the preview go, and the native window around them.
+  final ProjectWindowController window;
+
   @override
   State<StudioShell> createState() => _StudioShellState();
 }
 
 class _StudioShellState extends State<StudioShell> {
   final _previewKey = GlobalKey<PreviewPaneState>();
-  double _splitRatio = 0.42;
 
   @override
   void initState() {
@@ -129,168 +128,54 @@ class _StudioShellState extends State<StudioShell> {
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.session,
-        widget.process,
-        widget.themeController,
+        widget.window,
         widget.agent,
-        widget.previewMode,
-        widget.logView,
       ]),
       builder: (context, _) {
-        final hasProject = widget.session.hasProject;
-        if (!hasProject) {
-          return StartPage(session: widget.session, onNewProject: _newProject);
+        final session = widget.session;
+        if (!session.hasProject) {
+          return StartPage(session: session, onNewProject: _newProject);
         }
+        final geometry = widget.window.geometry;
+        // The window controller hears about the project in the same frame;
+        // nothing to lay out until it has.
+        if (geometry == null) return const SizedBox.shrink();
 
-        // Minimized phone preview: the window is the frame. Nothing but the
-        // preview pane may build here — everything else would paint onto a
-        // transparent window. The pane keeps its GlobalKey, so the CEF webview
-        // survives the re-parent instead of reloading.
-        if (widget.previewMode.compactWindow) {
-          return PreviewPane(
-            key: _previewKey,
+        final borderless = widget.window.borderless;
+        final panel = SidePanel(
+          geometry: geometry,
+          projectName: session.projectName ?? 'Project',
+          onCloseProject: () => unawaited(_closeProject()),
+          onWindowDrag: borderless ? widget.window.startDrag : null,
+          onWindowButton: borderless ? widget.window.press : null,
+          previewMode: widget.previewMode,
+          status: widget.process.status,
+          restart: widget.process,
+          database: widget.process,
+          actions: widget.process,
+          editors: widget.editors,
+          publisher: widget.cloud,
+          logView: widget.logView,
+          log: LogPanel(
+            agent: widget.agent,
             process: widget.process,
-            mode: widget.previewMode,
-          );
-        }
-
-        return Column(
-          children: [
-            // Minimized desktop preview keeps the whole workspace and only
-            // drops the toolbar.
-            if (!widget.previewMode.minimized)
-              StudioToolbar(
-                status: widget.process.status,
-                tools: widget.toolchains,
-                onManageTools: _openManageTools,
-                process: widget.process,
-                database: widget.process,
-                actions: widget.process,
-                editors: widget.editors,
-                publisher: widget.cloud,
-                onBack: () => unawaited(_closeProject()),
-                onViewLogs: () =>
-                    widget.logView.show(const ServerLogSource()),
-              ),
-            Expanded(
-              child: _Workspace(
-                splitRatio: _splitRatio,
-                // Minimized is preview-only in every view mode: desktop keeps
-                // the workspace but the server log goes with the toolbar. The
-                // user's own toggle is preserved for the way back.
-                leftPanelVisible:
-                    widget.logView.visible && !widget.previewMode.minimized,
-                onSplitChanged: (value) {
-                  setState(() {
-                    _splitRatio = value.clamp(
-                      kWorkspaceMinSplitRatio,
-                      kWorkspaceMaxSplitRatio,
-                    );
-                  });
-                },
-                agent: widget.agent,
-                logView: widget.logView,
-                previewKey: _previewKey,
-                process: widget.process,
-                previewMode: widget.previewMode,
-                gradientAnimating: widget.process.phase.showsLoadingOverlay,
-              ),
-            ),
-          ],
+            view: widget.logView,
+          ),
+          tools: widget.toolchains,
+          onManageTools: _openManageTools,
         );
-      },
-    );
-  }
-}
+        // Keyed, so the webview survives every change of layout.
+        final preview = PreviewPane(
+          key: _previewKey,
+          process: widget.process,
+          mode: widget.previewMode,
+          onWindowDrag: borderless ? widget.window.startDrag : null,
+        );
 
-class _Workspace extends StatelessWidget {
-  const _Workspace({
-    required this.splitRatio,
-    required this.leftPanelVisible,
-    required this.onSplitChanged,
-    required this.agent,
-    required this.logView,
-    required this.previewKey,
-    required this.process,
-    required this.previewMode,
-    required this.gradientAnimating,
-  });
-
-  final double splitRatio;
-  final bool leftPanelVisible;
-  final ValueChanged<double> onSplitChanged;
-  final AgentController agent;
-  final LogViewController logView;
-  final GlobalKey<PreviewPaneState> previewKey;
-  final ServerpodProcessController process;
-  final PreviewModeController previewMode;
-  final bool gradientAnimating;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = ShadTheme.of(context).colorScheme;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final total = constraints.maxWidth;
-        // The stored split is a ratio, but the floor is pixels: the panel
-        // never drops below `serverLogMinWidth()`, which a ratio minimum
-        // cannot promise — it thins out with the window. The max ratio still
-        // caps it, and wins when the window is too narrow for both.
-        final maxLeft = total * kWorkspaceMaxSplitRatio;
-        final minLeft = math.min(serverLogMinWidth(), maxLeft);
-        final left = leftPanelVisible
-            ? clampDouble(total * splitRatio, minLeft, maxLeft)
-            : 0.0;
-
-        return Stack(
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (leftPanelVisible)
-                  SizedBox(
-                    width: left,
-                    child: LeftPane(
-                      agent: agent,
-                      process: process,
-                      view: logView,
-                    ),
-                  ),
-                Expanded(
-                  child: PreviewPane(
-                    key: previewKey,
-                    process: process,
-                    mode: previewMode,
-                    gradientAnimating: gradientAnimating,
-                  ),
-                ),
-              ],
-            ),
-            if (leftPanelVisible) ...[
-              Positioned(
-                left: left - kDividerWidth / 2,
-                top: 0,
-                bottom: 0,
-                width: kDividerWidth,
-                child: ColoredBox(color: scheme.border),
-              ),
-              Positioned(
-                left: left - kSplitHandleWidth / 2,
-                top: 0,
-                bottom: 0,
-                width: kSplitHandleWidth,
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.resizeColumn,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onHorizontalDragUpdate: (details) {
-                      onSplitChanged((left + details.delta.dx) / total);
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ],
+        return ProjectWindowLayout(
+          geometry: geometry,
+          panel: panel,
+          preview: preview,
         );
       },
     );

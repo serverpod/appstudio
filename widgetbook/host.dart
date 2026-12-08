@@ -1,18 +1,19 @@
-/// How every use case is put on screen: inside the app's own `ShadApp`, one
+/// How every use case is put on screen: inside the app's own `UnaApp`, one
 /// screen or one dialog at a time, all of it inside Widgetbook's canvas.
 library;
 
+import 'package:appstudio/preview/project_window_geometry.dart';
 import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/landing_scaffold.dart';
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 final _lightTheme = buildLightTheme();
 final _darkTheme = buildDarkTheme();
 
 /// The app's theme and navigator around one use case.
 ///
-/// A real `ShadApp` rather than a theme wrapper, so text styles, overlays and
+/// A real `UnaApp` rather than a theme wrapper, so text styles, overlays and
 /// `Navigator.of(context)` behave exactly as they do in App Studio. Widgetbook
 /// keys this by the use case's URL, so switching use case or theme always
 /// starts fresh.
@@ -28,12 +29,13 @@ class UseCaseHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ShadApp(
+    return UnaApp(
       debugShowCheckedModeBanner: false,
       theme: _lightTheme,
       darkTheme: _darkTheme,
+      formFactor: kAppFormFactor,
       themeMode:
-          brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light,
+          brightness == Brightness.dark ? UnaThemeMode.dark : UnaThemeMode.light,
       home: _PopGuard(child: child),
     );
   }
@@ -64,7 +66,7 @@ class _PopGuardState extends State<_PopGuard> {
         if (_open)
           _InstantPage(
             key: _useCaseKey,
-            child: Scaffold(body: SizedBox.expand(child: widget.child)),
+            child: SizedBox.expand(child: widget.child),
           ),
       ],
       onDidRemovePage: (page) {
@@ -81,16 +83,16 @@ class _Closed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     return ColoredBox(
       color: theme.colorScheme.background,
       child: Center(
-        child: Column(
+        child: UnaColumn(
+          gap: GapSize.md,
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('Closed.', style: theme.textTheme.muted),
-            const SizedBox(height: 12),
-            ShadButton.secondary(
+            UnaButton.secondary(
               onPressed: onShowAgain,
               child: const Text('Show again'),
             ),
@@ -141,62 +143,63 @@ class _InstantRoute extends PageRoute<void> {
       _page.child;
 }
 
-/// The window size full-window screens are drawn at: a common laptop window,
-/// comfortably above App Studio's minimum ([kMinAppWindowSize]).
-const kAppWindowSize = Size(1280, 800);
+/// The window the start page, first-run setup and uninstall are drawn in:
+/// App Studio's small plain window, as it opens.
+const kAppWindowSize = kStartWindowSize;
 
-/// The smallest window App Studio allows — `test/widgetbook` builds every
-/// full-window use case at this size to catch overflows a real user could
-/// hit. Windows' minimum (`flutter_window.cpp`) is this; macOS keeps 720
-/// high (`MainFlutterWindow.swift`), which this covers. 600 high fits a
-/// 1920×1080 screen at 150% and a 1366×768 one at 100%, taskbar included.
-const kMinAppWindowSize = Size(670, 600);
+/// The smallest that window goes.
+const kMinAppWindowSize = kStartWindowMinSize;
 
-/// Draws every [AppWindow] below it at [size] instead of its own — how the
-/// catalog test lays every screen out at [kMinAppWindowSize].
-class AppWindowSize extends InheritedWidget {
-  const AppWindowSize({super.key, required this.size, required super.child});
+/// Draws every resizable [AppWindow] below it at its minimum instead — how
+/// the catalog test lays every screen out at the smallest window a user can
+/// make.
+class AppWindowMinimum extends InheritedWidget {
+  const AppWindowMinimum({super.key, required super.child});
 
-  final Size size;
-
-  static Size? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppWindowSize>()?.size;
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppWindowMinimum>() != null;
 
   @override
-  bool updateShouldNotify(AppWindowSize oldWidget) => size != oldWidget.size;
+  bool updateShouldNotify(AppWindowMinimum oldWidget) => false;
 }
 
-/// A full-window screen, drawn at a real window size and scaled down to fit
-/// the canvas.
+/// A window, drawn at its real size and scaled down to fit the canvas.
 ///
-/// Widgetbook's canvas is narrower than any window App Studio allows, so laid
-/// out at canvas size the toolbar overflowed and truncated text that never
-/// truncates in the app. Laid out at [kAppWindowSize] instead, the screen is
-/// the real layout, only smaller — hover, tooltips and clicks still work
-/// through the scaling.
+/// Widgetbook's canvas is smaller than most of App Studio's windows; laid out
+/// at canvas size, screens would wrap and truncate where the app never does.
+/// Laid out at [size] instead, the screen is the real layout, only smaller —
+/// hover, tooltips and clicks still work through the scaling.
+///
+/// What is around the window stands in for the desktop, which a floating
+/// project window shows through.
 class AppWindow extends StatelessWidget {
-  const AppWindow({super.key, required this.child, this.size = kAppWindowSize});
+  const AppWindow({
+    super.key,
+    required this.child,
+    this.size = kAppWindowSize,
+    this.minSize = kMinAppWindowSize,
+  });
 
   final Widget child;
   final Size size;
 
+  /// Where [AppWindowMinimum] draws it; null for a window of fixed size.
+  final Size? minSize;
+
   @override
   Widget build(BuildContext context) {
-    final size = AppWindowSize.maybeOf(context) ?? this.size;
+    final size = AppWindowMinimum.of(context) ? (minSize ?? this.size) : this.size;
     // Expanded first: Widgetbook hands a use case loose constraints, and a
     // FittedBox under those shrinks to its child and sits at the top-left.
     return SizedBox.expand(
       child: ColoredBox(
-        color: ShadTheme.of(context).colorScheme.muted,
+        color: UnaTheme.of(context).colorScheme.muted,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: SizedBox.fromSize(
             size: size,
-            // The size matters to more than layout: shad switches dialogs to
-            // their phone layout — centred text, stacked full-width buttons —
-            // below a 640-wide *screen*, read from MediaQuery. Widgetbook's
-            // canvas is under that, which is how dialogs came out centred
-            // here and nowhere in the app.
+            // The size matters to more than layout: dialogs size themselves
+            // against the screen MediaQuery reports.
             child: MediaQuery(
               data: MediaQuery.of(context).copyWith(size: size),
               child: child,
@@ -223,27 +226,41 @@ class DialogUseCase extends StatelessWidget {
     super.key,
     required this.backdrop,
     required this.dialog,
+    this.size = kAppWindowSize,
+    this.minSize = kMinAppWindowSize,
+    this.barrier = true,
   });
 
   final Widget backdrop;
   final Widget dialog;
 
+  /// The window's, as [AppWindow] takes them.
+  final Size size;
+  final Size? minSize;
+
+  /// Whether to draw the dialog barrier over the whole window. A floating
+  /// project window draws its own, on its shapes only.
+  final bool barrier;
+
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    // Dialog and backdrop together, at window size: a dialog laid out at the
-    // canvas's width takes shad's phone layout, which the app never shows.
+    final theme = UnaTheme.of(context);
+    // Dialog and backdrop together, at window size, so the dialog fits the
+    // window it opens in or the test says it does not.
     return AppWindow(
+      size: size,
+      minSize: minSize,
       child: Stack(
         fit: StackFit.expand,
         children: [
           // The backdrop is scenery: a click on it would open things the use
           // case is not about.
           IgnorePointer(child: backdrop),
-          ColoredBox(
-            color: theme.alertDialogTheme.barrierColor ??
-                Colors.black.withValues(alpha: 0.1),
-          ),
+          if (barrier)
+            ColoredBox(
+              color: theme.alertDialogTheme.barrierColor ??
+                  const Color(0x1A000000),
+            ),
           Center(child: SingleChildScrollView(child: dialog)),
         ],
       ),
@@ -273,7 +290,7 @@ class ComponentCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = ShadTheme.of(context).colorScheme;
+    final scheme = UnaTheme.of(context).colorScheme;
     return ColoredBox(
       color: scheme.background,
       child: Center(
