@@ -1379,9 +1379,14 @@ install. Sparkle would also catch it, but later and less clearly.
   than una's phone breakpoint, and must still get desktop controls.
   `LiquidGlass.initialize()` runs in `main()` before the first frame (it loads
   the shaders; elsewhere than Apple's platforms it does nothing).
-  `ThemeController` holds a `UnaThemeMode`. **Dark is the default**
+  `ThemeController` holds a `UnaThemeMode`. **System is the default**
   (`ThemeController.defaultMode`) until the user picks Light, Dark or System
-  in the menu; a stored choice wins, System included.
+  in the menu; a stored choice wins. **The side panel is always dark**,
+  whatever the mode: `SidePanel` wraps itself in an `UnaThemeScope` with
+  `buildPanelTheme()` (the dark theme at `kAppFormFactor`, built once), so
+  plain text and icons follow it too. The preview controls at its foot carry
+  no tooltips, and on Windows they stand on the panel without a card —
+  Segoe UI set "Desktop" too wide for the carded segment.
 - **Theme** (`app_theme.dart`): una's `SlateColorScheme` with Serverpod brand
   blue as the *accent* — `applyAccent(kBrandBlue)` derives `primary`, `ring`
   and `selection` from the one constant. The light scheme overrides `tint`

@@ -10,6 +10,7 @@ import 'package:appstudio/ui/publish_to_cloud_button.dart';
 import 'package:appstudio/ui/panel/stack_status_card.dart';
 import 'package:appstudio/ui/server_log/server_log_view.dart';
 import 'package:appstudio/widgets/panel_button_group.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -328,6 +329,94 @@ void main() {
         }
       }
       await unmount(tester);
+    });
+
+    testWidgets('is dark in a light app', (tester) async {
+      await pump(tester, const StudioWindowMock());
+      Brightness at(Finder finder) =>
+          UnaTheme.of(tester.element(finder)).brightness;
+      // testApp is light: the window around the panel follows it.
+      expect(at(find.byType(SidePanel)), Brightness.light);
+      expect(at(find.byKey(const ValueKey('panel-title'))), Brightness.dark);
+      expect(at(find.byType(StackStatusCard)), Brightness.dark);
+      await unmount(tester);
+    });
+
+    testWidgets('the preview controls carry no tooltips', (tester) async {
+      await pump(tester, const StudioWindowMock());
+      for (final key in ['preview-theme', 'rotate-device']) {
+        final control = find.byKey(ValueKey(key));
+        expect(
+          find.ancestor(of: control, matching: find.byType(UnaTooltip)),
+          findsNothing,
+          reason: key,
+        );
+        expect(
+          find.descendant(of: control, matching: find.byType(UnaTooltip)),
+          findsNothing,
+          reason: key,
+        );
+      }
+      await unmount(tester);
+    });
+
+    group('on Windows', () {
+      Future<void> pumpOnWindows(WidgetTester tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        await pump(tester, const StudioWindowMock());
+      }
+
+      testWidgets('minimizing sits beside the way back, the window buttons '
+          'at the end', (tester) async {
+        await pumpOnWindows(tester);
+        try {
+          final back = tester.getRect(find.bySemanticsLabel('Close project'));
+          final toggle = tester.getRect(
+            find.byKey(const ValueKey('panel-toggle')),
+          );
+          final title = tester.getRect(
+            find.byKey(const ValueKey('panel-title')),
+          );
+          final minimize = tester.getRect(find.bySemanticsLabel('Minimize'));
+          final panel = tester.getRect(find.byType(SidePanel));
+          expect(toggle.left, greaterThan(back.right));
+          expect(title.left, greaterThan(toggle.right));
+          expect(minimize.left, greaterThan(title.right));
+          // No room is kept at the start for buttons that are at the end:
+          // the back button is inset as far as the close button.
+          final close = tester.getRect(find.bySemanticsLabel('Close'));
+          expect(back.left - panel.left, closeTo(panel.right - close.right, 2));
+          // The window's own buttons explain themselves, as on any window.
+          expect(
+            find.descendant(
+              of: find.byType(WindowButtons),
+              matching: find.byType(UnaTooltip),
+            ),
+            findsNothing,
+          );
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+        await unmount(tester);
+      });
+
+      testWidgets('the preview controls stand on the panel, with no card', (
+        tester,
+      ) async {
+        await pumpOnWindows(tester);
+        try {
+          expect(
+            find.ancestor(
+              of: find.text('Rotate Device'),
+              matching: find.byType(UnaCard),
+            ),
+            findsNothing,
+          );
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+        await unmount(tester);
+      });
     });
   });
 

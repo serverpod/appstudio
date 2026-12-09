@@ -10,23 +10,23 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('ThemeController starts dark and cycles modes', () async {
+  test('ThemeController follows the system and cycles modes', () async {
     final controller = ThemeController();
-    expect(controller.mode.name, 'dark');
+    expect(controller.mode.name, 'system');
     await controller.load();
-    expect(controller.mode.name, 'dark');
-    await controller.cycle();
     expect(controller.mode.name, 'system');
     await controller.cycle();
     expect(controller.mode.name, 'light');
     await controller.cycle();
     expect(controller.mode.name, 'dark');
+    await controller.cycle();
+    expect(controller.mode.name, 'system');
   });
 
   test('a theme the user picked wins over the default', () async {
-    SharedPreferences.setMockInitialValues({'theme_mode': 'system'});
+    SharedPreferences.setMockInitialValues({'theme_mode': 'dark'});
     final controller = ThemeController();
     await controller.load();
-    expect(controller.mode.name, 'system');
+    expect(controller.mode.name, 'dark');
   });
 }

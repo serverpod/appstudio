@@ -57,9 +57,13 @@ class AppWindow {
   // The window size whose client area is |width| x |height| logical pixels
   // with the current style.
   SIZE WindowSizeFor(double width, double height) const;
+  // Sets the window's style to |style|'s appearance, keeping its current
+  // state: shown, minimized, maximized, disabled.
+  void SetStyle(LONG_PTR style);
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   HWND window_;
+  // The style the window was created with, appearance only: no state bits.
   LONG_PTR normal_style_;
   bool floating_ = false;
   bool resizable_ = true;

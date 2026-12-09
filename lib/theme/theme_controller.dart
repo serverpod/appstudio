@@ -7,9 +7,10 @@ class ThemeController extends ChangeNotifier {
 
   static const _key = 'theme_mode';
 
-  /// Dark until the user picks otherwise in the menu. A choice they made is
-  /// stored and wins, System included.
-  static const defaultMode = UnaThemeMode.dark;
+  /// The system's appearance until the user picks otherwise in the menu. A
+  /// choice they made is stored and wins. The side panel is dark whatever
+  /// this says (`buildPanelTheme`).
+  static const defaultMode = UnaThemeMode.system;
 
   UnaThemeMode _mode = defaultMode;
   UnaThemeMode get mode => _mode;
