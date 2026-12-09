@@ -16,6 +16,7 @@ In `Serverpod App Studio` the user can:
 - Read the server's log (Logs → Show Logs).
 - Hot Restart (⚡ button, ⌘R on Mac, Ctrl+R on Windows), which also reloads the preview, and Full Restart (circular arrow button, ⇧⌘R or Ctrl+Shift+R).
 - Create and apply database migrations (Server menu, ⌘M or Ctrl+M).
+- Put the app online on Serverpod Cloud (Publish to Cloud, in the side panel).
 
 When nothing is running, start the runner with `serverpod runner start` in `projectname_server` as the skills describe. `Serverpod App Studio` connects to it by itself, and to a runner you restart with `serverpod runner stop` and `serverpod runner start`.
 
@@ -46,6 +47,12 @@ The screenshot shows the app at the size the user picked (phone or desktop), wit
 
 At the start of a session, compare `serverpod version` with the `serverpod` dependency in `projectname_server/pubspec.yaml`. If the CLI is newer, upgrade the project to the CLI's version with the `serverpod-upgrading` skill, then tell the user in a sentence or two. NEVER downgrade the project without asking first.
 
+## Putting the app online
+
+When a version of the app works and the user is happy with it, suggest putting it online on Serverpod Cloud, so others can use it: tell them to click **Publish to Cloud** in `Serverpod App Studio`'s side panel. Suggest it once the first version is finished, and again after a larger round of changes; not after every small edit, and not again in the same session if they said no.
+
+The first time, Publish to Cloud walks the user through creating a Serverpod Cloud project; after that it updates the one they have. When it is done it shows the app's addresses. NEVER run `serverpod cloud` or `scloud` yourself: the user publishes from `Serverpod App Studio`.
+
 ## Checklist
 
 After doing changes, in this order:
@@ -67,4 +74,4 @@ If the user asks you to test the app:
 
 The app is launched from `projectname_flutter/lib/driver.dart`, which starts the Flutter driver extension with text entry emulation turned off so the app stays usable by hand. To let the driver type, set `enableTextEntryEmulation: true` there and `hot_restart` the app.
 
-IMPORTANT: After building the first version of the app, update this AGENTS.md file with information about the app we're building. KEEP the info about `Serverpod App Studio`, keeping Serverpod up to date and the checklist. Remove this paragraph.
+IMPORTANT: After building the first version of the app, update this AGENTS.md file with information about the app we're building. KEEP the info about `Serverpod App Studio`, keeping Serverpod up to date, putting the app online and the checklist. Remove this paragraph.
