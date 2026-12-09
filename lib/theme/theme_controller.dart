@@ -7,7 +7,11 @@ class ThemeController extends ChangeNotifier {
 
   static const _key = 'theme_mode';
 
-  UnaThemeMode _mode = UnaThemeMode.system;
+  /// Dark until the user picks otherwise in the menu. A choice they made is
+  /// stored and wins, System included.
+  static const defaultMode = UnaThemeMode.dark;
+
+  UnaThemeMode _mode = defaultMode;
   UnaThemeMode get mode => _mode;
 
   Future<void> load() async {
@@ -17,7 +21,7 @@ class ThemeController extends ChangeNotifier {
       'light' => UnaThemeMode.light,
       'dark' => UnaThemeMode.dark,
       'system' => UnaThemeMode.system,
-      _ => UnaThemeMode.system,
+      _ => defaultMode,
     };
     notifyListeners();
   }
