@@ -56,25 +56,47 @@ UnaBadge _washBadge(UnaThemeData theme, Color color, Widget child) {
   return UnaBadge(foregroundColor: color, backgroundColor: wash, child: child);
 }
 
+/// White on the brand blue, in both themes. `applyAccent` picks the ink with
+/// the most contrast, which on this blue is a near-black — and that read as
+/// muddy on every primary button.
+const Color _kOnBrand = Color(0xFFFFFFFF);
+
 UnaColorScheme _scheme(Brightness brightness) => switch (brightness) {
-  Brightness.light => const SlateColorScheme.light()
-      .applyAccent(kBrandBlue)
-      .copyWith(tint: _kBrandInkLight),
-  Brightness.dark => const SlateColorScheme.dark().applyAccent(kBrandBlue),
+  Brightness.light =>
+    const SlateColorScheme.light()
+        .applyAccent(kBrandBlue)
+        .copyWith(tint: _kBrandInkLight, primaryForeground: _kOnBrand),
+  Brightness.dark =>
+    const SlateColorScheme.dark()
+        .applyAccent(kBrandBlue)
+        .copyWith(primaryForeground: _kOnBrand),
 };
 
 /// Built once: themes compare by value, and a fresh one per build would
 /// rebuild and cross-fade the whole app.
-final UnaThemeData _light = UnaThemeData(
-  colorScheme: _scheme(Brightness.light),
-  // Liquid Glass on macOS comes with the default `auto` mode; the panel and
-  // the dialogs are the surfaces that pick it up.
-);
+final UnaThemeData _light = _theme(Brightness.light);
 
-final UnaThemeData _dark = UnaThemeData(
-  brightness: Brightness.dark,
-  colorScheme: _scheme(Brightness.dark),
-);
+final UnaThemeData _dark = _theme(Brightness.dark);
+
+UnaThemeData _theme(Brightness brightness) {
+  final scheme = _scheme(brightness);
+  // Dialogs are opaque. Liquid Glass (una's default on macOS) shows whatever
+  // is behind a dialog through it, and behind ours is the panel's text and
+  // the previewed app, which made the dialog's own text hard to read. Nothing
+  // behind a dialog is blurred either — the barrier only dims — which also
+  // turns off the blur of the floating window's shaped scrim.
+  final dialog = UnaDialogTheme(
+    liquidGlass: LiquidGlassMode.never,
+    backgroundColor: scheme.popover.withValues(alpha: 1),
+    barrierBlurSigma: 0,
+  );
+  return UnaThemeData(
+    brightness: brightness,
+    colorScheme: scheme,
+    primaryDialogTheme: dialog,
+    alertDialogTheme: dialog,
+  );
+}
 
 UnaThemeData buildLightTheme() => _light;
 
