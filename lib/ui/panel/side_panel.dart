@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:una/una.dart';
 
@@ -12,6 +13,7 @@ import '../../process/full_restart_view.dart';
 import '../../runner/runner_actions_view.dart';
 import '../../runner/server_status.dart';
 import '../../session/external_editors_view.dart';
+import '../../theme/app_theme.dart';
 import '../full_restart_button.dart';
 import '../hot_restart_button.dart';
 import '../open_in_editor_buttons.dart';
@@ -97,8 +99,16 @@ class SidePanel extends StatelessWidget {
   final ToolsView tools;
   final VoidCallback onManageTools;
 
+  /// The panel is dark whatever the app's theme: it sits beside the previewed
+  /// app like a tool palette, and its lights and the device read the same
+  /// whichever way the preview is set.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => UnaThemeScope(
+    data: buildPanelTheme(),
+    child: Builder(builder: _build),
+  );
+
+  Widget _build(BuildContext context) {
     final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final pad = theme.layoutTheme.gap(GapSize.md);
@@ -310,7 +320,12 @@ class _PanelHeader extends StatelessWidget {
     final theme = UnaTheme.of(context);
     final buttons = onWindowButton;
     final drag = onWindowDrag;
+    // On Windows the window's own buttons hold the end of the row, so
+    // minimizing the panel sits at the start, beside the way back.
+    final toggleLeads = defaultTargetPlatform == TargetPlatform.windows;
     final row = Padding(
+      // The same inset at both ends: the back button sits as far from the
+      // panel's start as the last button does from its end.
       padding: EdgeInsetsDirectional.symmetric(
         horizontal: theme.layoutTheme.gap(GapSize.sm),
         vertical: theme.layoutTheme.gap(GapSize.xs),
@@ -318,7 +333,9 @@ class _PanelHeader extends StatelessWidget {
       child: UnaRow(
         gap: GapSize.xs,
         children: [
-          if (buttons != null) ...[
+          // Only the traffic lights lead the row; elsewhere the window's
+          // buttons end it, and no spacers are left behind for them here.
+          if (buttons != null && WindowButtons.leadingOnThisPlatform) ...[
             const SizedBox(width: 4),
             WindowButtons(onPressed: buttons, leading: true),
             const SizedBox(width: 4),
@@ -330,6 +347,7 @@ class _PanelHeader extends StatelessWidget {
             tooltip: 'Close project',
             onPressed: onCloseProject,
           ),
+          if (toggleLeads) _PanelToggle(mode: mode),
           Expanded(
             child: title == null
                 ? const SizedBox.shrink()
@@ -346,8 +364,8 @@ class _PanelHeader extends StatelessWidget {
                     ),
                   ),
           ),
-          _PanelToggle(mode: mode),
-          if (buttons != null)
+          if (!toggleLeads) _PanelToggle(mode: mode),
+          if (buttons != null && !WindowButtons.leadingOnThisPlatform)
             WindowButtons(onPressed: buttons, leading: false),
         ],
       ),
@@ -365,7 +383,12 @@ class _PanelHeader extends StatelessWidget {
 }
 
 /// The preview's device, orientation and theme, in a card. No label: the
-/// device names and the sun and moon say what it is for.
+/// device names and the sun and moon say what it is for, and no tooltips —
+/// every control says what it is.
+///
+/// On Windows there is no card: the controls stand on the panel, which gives
+/// the device names the card's padding. Segoe UI sets "Desktop" wider than
+/// the Mac's font, and in a card it was cut short.
 class _PreviewCard extends StatelessWidget {
   const _PreviewCard({required this.mode});
 
@@ -377,8 +400,7 @@ class _PreviewCard extends StatelessWidget {
       listenable: mode,
       builder: (context, _) {
         final isDevice = mode.view.isDevice;
-        // Icons alone: the sun and the moon say it, and the tooltips spell
-        // it out.
+        // Icons alone: the sun and the moon say it.
         final theme = UnaSegmentedControl<Brightness>(
           size: ControlSize.sm,
           key: const ValueKey('preview-theme'),
@@ -389,58 +411,56 @@ class _PreviewCard extends StatelessWidget {
               value: Brightness.light,
               icon: PhosphorIcon(PhosphorIconsRegular.sun),
               semanticLabel: 'Light',
-              tooltip: 'Preview in light mode',
             ),
             UnaSegment(
               value: Brightness.dark,
               icon: PhosphorIcon(PhosphorIconsRegular.moon),
               semanticLabel: 'Dark',
-              tooltip: 'Preview in dark mode',
             ),
           ],
         );
-        return UnaCard(
-          child: UnaColumn(
-            gap: GapSize.sm,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              UnaSegmentedControl<PreviewDevice>(
-                size: ControlSize.sm,
-                expands: true,
-                value: mode.device,
-                onChanged: mode.setDevice,
-                segments: const [
-                  UnaSegment(
-                    value: PreviewDevice.phone,
-                    icon: PhosphorIcon(PhosphorIconsRegular.deviceMobile),
-                    label: Text('Phone'),
-                  ),
-                  UnaSegment(
-                    value: PreviewDevice.tablet,
-                    icon: PhosphorIcon(PhosphorIconsRegular.deviceTablet),
-                    label: Text('Tablet'),
-                  ),
-                  UnaSegment(
-                    value: PreviewDevice.desktop,
-                    icon: PhosphorIcon(PhosphorIconsRegular.desktop),
-                    label: Text('Desktop'),
-                  ),
-                ],
-              ),
-              UnaRow(
-                gap: GapSize.sm,
-                children: [
-                  // The desktop has no orientation: Rotate Device stays,
-                  // disabled, so the card keeps its shape.
-                  Expanded(
-                    child: _RotateDevice(mode: mode, enabled: isDevice),
-                  ),
-                  theme,
-                ],
-              ),
-            ],
-          ),
+        final controls = UnaColumn(
+          gap: GapSize.sm,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            UnaSegmentedControl<PreviewDevice>(
+              size: ControlSize.sm,
+              expands: true,
+              value: mode.device,
+              onChanged: mode.setDevice,
+              segments: const [
+                UnaSegment(
+                  value: PreviewDevice.phone,
+                  icon: PhosphorIcon(PhosphorIconsRegular.deviceMobile),
+                  label: Text('Phone'),
+                ),
+                UnaSegment(
+                  value: PreviewDevice.tablet,
+                  icon: PhosphorIcon(PhosphorIconsRegular.deviceTablet),
+                  label: Text('Tablet'),
+                ),
+                UnaSegment(
+                  value: PreviewDevice.desktop,
+                  icon: PhosphorIcon(PhosphorIconsRegular.desktop),
+                  label: Text('Desktop'),
+                ),
+              ],
+            ),
+            UnaRow(
+              gap: GapSize.sm,
+              children: [
+                // The desktop has no orientation: Rotate Device stays,
+                // disabled, so the card keeps its shape.
+                Expanded(
+                  child: _RotateDevice(mode: mode, enabled: isDevice),
+                ),
+                theme,
+              ],
+            ),
+          ],
         );
+        if (defaultTargetPlatform == TargetPlatform.windows) return controls;
+        return UnaCard(child: controls);
       },
     );
   }
@@ -449,7 +469,7 @@ class _PreviewCard extends StatelessWidget {
 /// Rotate Device: a pill as tall as the segmented controls around it, its
 /// label in the ink of their chosen segment. On Liquid Glass it is glass, as
 /// they are; elsewhere an outlined pill. Disabled on the desktop, which has
-/// no orientation, with the tooltip saying so.
+/// no orientation.
 class _RotateDevice extends StatelessWidget {
   const _RotateDevice({required this.mode, required this.enabled});
 
@@ -479,7 +499,7 @@ class _RotateDevice extends StatelessWidget {
           );
     const icon = PhosphorIcon(PhosphorIconsRegular.deviceRotate);
     const label = Text('Rotate Device');
-    final button = glass
+    return glass
         ? UnaButton.glass(
             key: const ValueKey('rotate-device'),
             expands: true,
@@ -496,12 +516,6 @@ class _RotateDevice extends StatelessWidget {
             onPressed: rotate,
             child: label,
           );
-    // Disabled, it needs no explaining: the desktop has no orientation.
-    if (!enabled) return button;
-    return UnaTooltip(
-      builder: (context) => const Text('Turn the device a quarter turn'),
-      child: button,
-    );
   }
 }
 

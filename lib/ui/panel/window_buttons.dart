@@ -23,6 +23,10 @@ class WindowButtons extends StatelessWidget {
 
   static bool get _apple => defaultTargetPlatform == TargetPlatform.macOS;
 
+  /// Whether this platform's window buttons start the title row (macOS's
+  /// traffic lights) rather than end it.
+  static bool get leadingOnThisPlatform => _apple;
+
   @override
   Widget build(BuildContext context) {
     if (leading != _apple) return const SizedBox.shrink();
@@ -34,15 +38,15 @@ class WindowButtons extends StatelessWidget {
         UnaIconButton.ghost(
           size: UnaButtonSize.sm,
           icon: const PhosphorIcon(PhosphorIconsRegular.minus),
+          // No tooltips: like the window buttons of any other window, the
+          // glyphs say what they do.
           semanticLabel: 'Minimize',
-          tooltip: 'Minimize',
           onPressed: () => onPressed(WindowButton.minimize),
         ),
         UnaIconButton.ghost(
           size: UnaButtonSize.sm,
           icon: const PhosphorIcon(PhosphorIconsRegular.x),
           semanticLabel: 'Close',
-          tooltip: 'Close',
           onPressed: () => onPressed(WindowButton.close),
         ),
       ],

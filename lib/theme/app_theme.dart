@@ -106,3 +106,10 @@ UnaThemeData buildDarkTheme() => _dark;
 /// phone view is narrower than una's phone breakpoint, and it must still get
 /// desktop controls, not a phone's.
 const kAppFormFactor = FormFactor.desktop;
+
+/// The side panel's theme: always the dark one, whatever the app follows, at
+/// the form factor `UnaApp` gives the rest of the app. Built once, like the
+/// two above.
+final UnaThemeData _panel = _dark.withFormFactor(kAppFormFactor);
+
+UnaThemeData buildPanelTheme() => _panel;
