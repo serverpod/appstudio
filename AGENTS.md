@@ -209,9 +209,11 @@ migrations are commands on the same connection.
 - **New projects get App Studio's `AGENTS.md`**, not the CLI's
   (`applyAgentInstructions`), with `projectname` replaced by the project's name
   — the placeholder Serverpod's own templates use. It keeps the agent inside
-  App Studio (no `flutter run`, no other devices or browsers unless asked) and
+  App Studio (no `flutter run`, no other devices or browsers unless asked),
   has it upgrade the project when `serverpod version` is newer, never
-  downgrading without asking. **It carries only what is App Studio's**: the
+  downgrading without asking, and has it suggest **Publish to Cloud** once a
+  version works — never running `serverpod cloud` itself, since `launch` is
+  interactive and the panel is where the user publishes. **It carries only what is App Studio's**: the
   runner, the MCP tools, migrations, tests and upgrading are left to the
   `serverpod-*` skills `serverpod create` installs for the picked editor —
   which is always one, since the New Project form requires it. Repeating them
