@@ -1,9 +1,16 @@
 import 'package:flutter/widgets.dart';
 import 'package:una/una.dart';
 
+import 'preview_loading_backdrop.dart';
 import 'preview_phase.dart';
 
-/// Full-bleed status layer drawn over the phone (or desktop) preview surface.
+/// Full-bleed status layer drawn over the phone (or desktop) preview surface:
+/// Nova or Byte, what is happening, and a progress bar, in white over the
+/// brand's blue ([PreviewLoadingBackdrop]), which drifts while the app is on
+/// its way.
+///
+/// The colours are fixed, not the theme's: the backdrop is the same blue in
+/// light and dark, and white is what reads on it.
 class PreviewStatusOverlay extends StatelessWidget {
   const PreviewStatusOverlay({
     super.key,
@@ -19,6 +26,9 @@ class PreviewStatusOverlay extends StatelessWidget {
   final bool cefLoading;
 
   static const _footerSlotHeight = 20.0;
+
+  static const _ink = Color(0xFFFFFFFF);
+  static const _inkMuted = Color(0xC0FFFFFF);
 
   bool get _isError => errorMessage != null || phase.isError;
 
@@ -62,12 +72,12 @@ class PreviewStatusOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!_visible) return const SizedBox.shrink();
 
-    final theme = UnaTheme.of(context);
-    final textTheme = theme.textTheme;
+    final textTheme = UnaTheme.of(context).textTheme;
 
     return Positioned.fill(
-      child: ColoredBox(
-        color: theme.colorScheme.background,
+      child: PreviewLoadingBackdrop(
+        key: const ValueKey('preview-loading-backdrop'),
+        animating: !_isError && !phase.isStopped,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final artSize = (constraints.biggest.shortestSide * 0.5).clamp(
@@ -96,9 +106,7 @@ class PreviewStatusOverlay extends StatelessWidget {
                   Text(
                     _title,
                     textAlign: TextAlign.center,
-                    style: textTheme.large.copyWith(
-                      color: theme.colorScheme.foreground,
-                    ),
+                    style: textTheme.large.copyWith(color: _ink),
                   ),
                   if (_detail case final detail?) ...[
                     const Gap.sm(),
@@ -107,7 +115,7 @@ class PreviewStatusOverlay extends StatelessWidget {
                       textAlign: TextAlign.center,
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.muted,
+                      style: textTheme.muted.copyWith(color: _inkMuted),
                     ),
                   ],
                   const Gap.lg(),
@@ -132,10 +140,12 @@ class PreviewStatusOverlay extends StatelessWidget {
         child: Text(
           'System stopped',
           textAlign: TextAlign.center,
-          style: textTheme.muted,
+          style: textTheme.muted.copyWith(color: _inkMuted),
         ),
       );
     }
-    return const Center(child: UnaProgressBar());
+    return const Center(
+      child: UnaProgressBar(color: _ink, trackColor: Color(0x40FFFFFF)),
+    );
   }
 }
