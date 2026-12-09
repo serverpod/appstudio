@@ -56,6 +56,13 @@ double ReadDouble(const flutter::EncodableMap& map, const char* key) {
   return 0;
 }
 
+// The style bits that are the window's state rather than its appearance. The
+// window is created hidden, so the style it starts with lacks WS_VISIBLE, and
+// writing that style back would hide the window: it stops painting and taking
+// input, while DWM goes on showing its last frame, so the app looks frozen.
+constexpr LONG_PTR kStateStyles =
+    WS_VISIBLE | WS_MINIMIZE | WS_MAXIMIZE | WS_DISABLED;
+
 RECT WorkAreaOf(HWND window) {
   MONITORINFO info{sizeof(MONITORINFO)};
   ::GetMonitorInfo(::MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
@@ -93,7 +100,7 @@ std::wstring Utf16FromUtf8(const std::string& utf8) {
 
 AppWindow::AppWindow(flutter::BinaryMessenger* messenger, HWND window)
     : window_(window),
-      normal_style_(::GetWindowLongPtr(window, GWL_STYLE)) {
+      normal_style_(::GetWindowLongPtr(window, GWL_STYLE) & ~kStateStyles) {
   channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       messenger, kChannelName, &flutter::StandardMethodCodec::GetInstance());
   channel_->SetMethodCallHandler([this](const auto& call, auto result) {
@@ -187,6 +194,11 @@ SIZE AppWindow::WindowSizeFor(double width, double height) const {
   return {rect.right - rect.left, rect.bottom - rect.top};
 }
 
+void AppWindow::SetStyle(LONG_PTR style) {
+  const LONG_PTR state = ::GetWindowLongPtr(window_, GWL_STYLE) & kStateStyles;
+  ::SetWindowLongPtr(window_, GWL_STYLE, (style & ~kStateStyles) | state);
+}
+
 void AppWindow::ApplyLayout(const Layout& layout) {
   const bool was_floating = floating_;
   // Leaving a resizable layout: remember where the user put it.
@@ -208,14 +220,14 @@ void AppWindow::ApplyLayout(const Layout& layout) {
       LONG_PTR style = normal_style_;
       style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX);
       style |= WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU;
-      ::SetWindowLongPtr(window_, GWL_STYLE, style);
+      SetStyle(style);
       SetSeeThrough(window_, true);
     }
   } else {
     if (was_floating) SetSeeThrough(window_, false);
     LONG_PTR style = normal_style_;
     if (!layout.resizable) style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
-    ::SetWindowLongPtr(window_, GWL_STYLE, style);
+    SetStyle(style);
   }
   floating_ = layout.floating;
   resizable_ = layout.resizable;
