@@ -105,12 +105,18 @@ class _ToolchainSetupScreenState extends State<ToolchainSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return const LandingScaffold(
+    return LandingScaffold(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppTitle(subtitle: 'Setting up'),
-          Expanded(child: Center(child: UnaSpinner())),
+          const AppTitle(subtitle: 'Setting up'),
+          Expanded(
+            child: Center(
+              child: UnaSpinner(
+                color: UnaTheme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:appstudio/session/project_session.dart';
+import 'package:appstudio/ui/landing_scaffold.dart';
 import 'package:appstudio/ui/start_page.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,7 +41,7 @@ void main() {
   testWidgets('follows the app theme', (tester) async {
     for (final brightness in Brightness.values) {
       await pump(tester, await sessionWith([]), brightness: brightness);
-      final context = tester.element(find.text('New Project…'));
+      final context = tester.element(find.text('New Project'));
       expect(UnaTheme.of(context).brightness, brightness);
     }
   });
@@ -63,9 +64,68 @@ void main() {
   testWidgets('says so when there are no recent projects', (tester) async {
     await pump(tester, await sessionWith([]));
 
-    expect(find.text('Recent projects'), findsNothing);
+    expect(find.text('Clear Recent Projects'), findsNothing);
     expect(find.text('No recent projects'), findsOneWidget);
-    expect(find.text('New Project…'), findsOneWidget);
-    expect(find.text('Open Project…'), findsOneWidget);
+    expect(find.text('New Project'), findsOneWidget);
+    expect(find.text('Open Project'), findsOneWidget);
+  });
+
+  for (final (name, recents) in [
+    ('with recent projects', ['/tmp/alpha', '/tmp/beta']),
+    ('with none', <String>[]),
+  ]) {
+    testWidgets('$name, the list fills the height, level with New Project', (
+      tester,
+    ) async {
+      await pump(tester, await sessionWith(recents));
+
+      final list = tester.getRect(
+        find.byKey(const ValueKey('recent-projects')),
+      );
+      final button = tester.getRect(find.byKey(const ValueKey('new-project')));
+      expect(list.top, button.top);
+      // Down to the page's bottom margin: no more than a margin's worth of
+      // room under it in the 480-point window.
+      expect(480 - list.bottom, lessThanOrEqualTo(32));
+      // Logo and headline above the list, with room between them.
+      final headline = tester.getRect(
+        find.byKey(const ValueKey('start-headline')),
+      );
+      expect(list.top - headline.bottom, greaterThanOrEqualTo(16));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('sits on the brand picture, with white on it', (tester) async {
+    for (final brightness in Brightness.values) {
+      await pump(tester, await sessionWith([]), brightness: brightness);
+      expect(find.byType(LandingBackground), findsOneWidget);
+      final headline = tester.widget<Text>(
+        find.byKey(const ValueKey('start-headline')),
+      );
+      expect(headline.style?.color, kOnLandingBackground);
+      final newProject = tester.widget<UnaButton>(
+        find.byKey(const ValueKey('new-project')),
+      );
+      expect(newProject.style?.backgroundColor, kOnLandingBackground);
+      final openProject = tester.widget<UnaButton>(
+        find.byKey(const ValueKey('open-project')),
+      );
+      expect(openProject.style?.backgroundColor, kOnLandingBackground);
+      // The recent projects card is opaque white in both themes.
+      final card = tester.widget<UnaCard>(
+        find.byKey(const ValueKey('recent-projects')),
+      );
+      expect(card.style?.backgroundColor, const Color(0xFFFFFFFF));
+      expect(
+        UnaTheme.of(tester.element(find.text('No recent projects'))).brightness,
+        Brightness.light,
+      );
+    }
+  });
+
+  testWidgets('no ellipses on the two ways in', (tester) async {
+    await pump(tester, await sessionWith([]));
+    expect(find.textContaining('…'), findsNothing);
   });
 }
