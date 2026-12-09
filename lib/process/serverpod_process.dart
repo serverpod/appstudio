@@ -293,11 +293,16 @@ class ServerpodProcessController extends ChangeNotifier
 
     const serverUp = StackPart(StackPartState.up, 'Running');
     final app = previewApp;
-    return switch (phase) {
+    final url = previewUrl;
+    final stack = switch (phase) {
       PreviewPhase.ready => StackStatus(
           server: serverUp,
           database: serverUp,
-          app: StackPart(StackPartState.up, _appCaption(app)),
+          app: StackPart(
+            StackPartState.up,
+            url == null ? 'Running' : '${url.host}:${url.port}',
+            link: url,
+          ),
         ),
       PreviewPhase.loadingApp || PreviewPhase.connecting => const StackStatus(
           server: serverUp,
@@ -311,15 +316,12 @@ class ServerpodProcessController extends ChangeNotifier
       PreviewPhase.stopping ||
       PreviewPhase.failed => StackStatus.allDown('Stopped'),
     };
-  }
-
-  /// The running app's name and where it is served.
-  String _appCaption(FlutterAppLog? app) {
-    final url = previewUrl;
-    final name = app?.name;
-    if (url == null) return name ?? 'Running';
-    final address = '${url.host}:${url.port}';
-    return name == null ? address : '$name · $address';
+    // The app row goes by the app's own name once the runner has said it.
+    return StackStatus(
+      server: stack.server,
+      database: stack.database,
+      app: stack.app.titled(app?.name),
+    );
   }
 
   /// A runner label as a status line, without the trailing dots the CLI adds

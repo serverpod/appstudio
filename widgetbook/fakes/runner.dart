@@ -119,10 +119,15 @@ class FakeServerStatus extends ChangeNotifier implements ServerStatusView {
   /// A stack that agrees with a one-line [status], for fakes that only set
   /// that.
   static StackStatus stackFor(ServerStatus status) => switch (status.kind) {
-        ServerStatusKind.running => const StackStatus(
-            server: StackPart(StackPartState.up, 'Running'),
-            database: StackPart(StackPartState.up, 'Running'),
-            app: StackPart(StackPartState.up, 'demo_flutter · localhost:53817'),
+        ServerStatusKind.running => StackStatus(
+            server: const StackPart(StackPartState.up, 'Running'),
+            database: const StackPart(StackPartState.up, 'Running'),
+            app: StackPart(
+              StackPartState.up,
+              'localhost:53817',
+              title: 'Demo app',
+              link: Uri.parse('http://localhost:53817/'),
+            ),
           ),
         ServerStatusKind.stopped => StackStatus.allDown(status.message),
         ServerStatusKind.busy => StackStatus.allBusy(status.message),

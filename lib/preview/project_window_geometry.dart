@@ -1,36 +1,53 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import '../platform/app_window.dart';
 import 'preview_device.dart';
 
-/// Transparent room around the floating shapes for their drop shadows.
-const kFloatingMargin = 36.0;
+/// Transparent room around the floating shapes for their drop shadows, so
+/// the window does not clip them. The panel's dark shadow (una's
+/// `floatingShadowDark`: 16 down, spread -8, blur 40) is the one that reaches
+/// furthest — about 60 under the panel and 44 to its sides before it fades
+/// below 1% — and the device's (`DeviceChassisPainter`) less. Light comes
+/// from above, so there is least room over the shapes.
+const kFloatingMargin = EdgeInsets.fromLTRB(48, 32, 48, 64);
 
 /// Room around the shapes when the platform cannot float them and they are
 /// drawn inside an ordinary window instead.
-const kOpaqueMargin = 16.0;
+const kOpaqueMargin = EdgeInsets.all(16);
 
 /// Between the panel and the device.
 const kFloatingGap = 16.0;
 
-/// The floating panel's width beside a device, and its height under a
-/// landscape phone. With a portrait phone beside it the whole is about
-/// square, as it is with the panel under the landscape phone.
-const kFloatingPanelExtent = 420.0;
+/// The floating panel's width beside a device: room for the log, and no
+/// more.
+const kFloatingPanelExtent = kPanelLogWidth;
 
 /// The panel's height under a landscape phone, where its contents sit in two
-/// halves side by side and need less.
-const kFloatingPanelBelowHeight = 400.0;
+/// halves side by side: the title row and its rule (41), the action row and
+/// its rule (49), then the taller half — Publish to Cloud over the preview
+/// card (186) — with the panel's padding above and below it (12 each), and
+/// no more. `side_panel_test.dart` fails if the contents outgrow it or leave
+/// uneven room. A stopped stack's footer is the one thing that may scroll.
+const kFloatingPanelBelowHeight = 300.0;
 
-/// The docked panel beside a desktop preview.
-const kDockedPanelWidth = 340.0;
+/// The log's minimum width (`serverLogMinWidth`, ~355) and a little. The
+/// logs take the panel's whole body while they are open, so no panel is
+/// narrower than this.
+const kPanelLogWidth = 360.0;
 
-/// What opening the logs adds to the panel's width beside a device or in the
-/// docked panel: the log at its minimum.
-const kPanelLogWidth = 380.0;
+/// The docked panel beside a desktop preview: exactly room for the log.
+const kDockedPanelWidth = kPanelLogWidth;
+
+/// The minimized panel: its width beside a device or a desktop preview, its
+/// height under a landscape phone — a column (or row) of icons.
+const kSlimPanelExtent = 56.0;
+
+/// How far a floating minimized panel stops short of each end of the
+/// device's body: a pill beside it, not a bar as long as it.
+const kSlimPanelInset = 16.0;
 
 /// The smallest a desktop preview may get in the docked window.
 const kDesktopPreviewMinSize = Size(480, 600);
@@ -63,6 +80,7 @@ class ProjectWindowGeometry {
   const ProjectWindowGeometry({
     required this.view,
     required this.logsOpen,
+    required this.collapsed,
     required this.floating,
     required this.transparent,
     required this.window,
@@ -74,6 +92,11 @@ class ProjectWindowGeometry {
 
   final PreviewView view;
   final bool logsOpen;
+
+  /// Whether the panel is minimized to [kSlimPanelExtent]: a column of icons
+  /// beside the preview, or a row of them under a landscape phone. Never
+  /// while the logs are open, which need the width.
+  final bool collapsed;
 
   /// Whether the panel and the device are separate shapes: true for a phone
   /// or a tablet, false for the docked desktop layout.
@@ -99,36 +122,38 @@ class ProjectWindowGeometry {
 
   final PanelPlacement placement;
 
-  /// Whether the open log takes the panel's whole body rather than a column
-  /// beside its controls: under a landscape phone, where the panel does not
-  /// widen.
-  bool get logReplacesControls =>
-      logsOpen && placement == PanelPlacement.below;
-
-  /// The room around the shapes.
-  double get margin => floating ? panel.top : 0;
+  /// The room around the shapes. The device's frame starts at it; the panel
+  /// lines up with the device's body, inside the frame's overhang.
+  double get margin => floating ? device.top : 0;
 
   /// The native window this needs.
-  WindowLayout get windowLayout {
+  WindowLayout get windowLayout => windowLayoutFrom(WindowAnchor.center);
+
+  /// [windowLayout], resized about [anchor]: the corner that stays put when
+  /// the size changes.
+  WindowLayout windowLayoutFrom(WindowAnchor anchor) {
     if (!floating) {
       return WindowLayout.normal(
         size: window,
         minSize: Size(
-          kDockedPanelWidth +
-              (logsOpen ? kPanelLogWidth : 0) +
-              kDesktopPreviewMinSize.width,
+          panel.width + kDesktopPreviewMinSize.width,
           kDesktopPreviewMinSize.height,
         ),
         frameKey: 'desktop',
       );
     }
     if (transparent) {
-      return WindowLayout.floating(size: window, margin: margin);
+      return WindowLayout.floating(
+        size: window,
+        margin: margin,
+        anchor: anchor,
+      );
     }
     return WindowLayout.normal(
       size: window,
       minSize: window,
       resizable: false,
+      anchor: anchor,
     );
   }
 
@@ -137,6 +162,7 @@ class ProjectWindowGeometry {
       other is ProjectWindowGeometry &&
       other.view == view &&
       other.logsOpen == logsOpen &&
+      other.collapsed == collapsed &&
       other.floating == floating &&
       other.transparent == transparent &&
       other.window == window &&
@@ -147,46 +173,50 @@ class ProjectWindowGeometry {
 
   @override
   int get hashCode => Object.hash(
-        view,
-        logsOpen,
-        floating,
-        transparent,
-        window,
-        panel,
-        device,
-        deviceScale,
-        placement,
-      );
+    view,
+    logsOpen,
+    collapsed,
+    floating,
+    transparent,
+    window,
+    panel,
+    device,
+    deviceScale,
+    placement,
+  );
 }
 
 /// Lays out the project window for [view] on a screen of [screen] (the area
 /// a window may use; [kAssumedScreen] when unknown).
 ///
 /// A device is drawn at its real size and only scaled down when the screen
-/// cannot hold it, with the log open beside it — a phone never on a 1080p
-/// display, an 11" tablet always. Opening the logs widens the panel beside a
-/// device without rescaling it, so the device stays exactly where it was;
-/// under a landscape phone the log takes the panel's place instead.
+/// cannot hold it — a phone never on a 1080p display, an 11" tablet always.
+/// Opening the logs changes no size: the log takes the panel's body. A
+/// [collapsed] panel is [kSlimPanelExtent] across, unless the logs are open.
 ProjectWindowGeometry computeProjectWindowGeometry({
   required PreviewView view,
   required bool logsOpen,
   required bool transparent,
+  bool collapsed = false,
   Size? screen,
   Size? desktopWindow,
 }) {
   final available = screen ?? kAssumedScreen;
   final frame = view.frame;
+  final slim = collapsed && !logsOpen;
 
   if (frame == null) {
-    final size = desktopWindow ??
+    final size =
+        desktopWindow ??
         Size(
           math.min(kDesktopWindowSize.width, available.width),
           math.min(kDesktopWindowSize.height, available.height),
         );
-    final panelWidth = kDockedPanelWidth + (logsOpen ? kPanelLogWidth : 0);
+    final panelWidth = slim ? kSlimPanelExtent : kDockedPanelWidth;
     return ProjectWindowGeometry(
       view: view,
       logsOpen: logsOpen,
+      collapsed: slim,
       floating: false,
       transparent: false,
       window: size,
@@ -206,25 +236,35 @@ ProjectWindowGeometry computeProjectWindowGeometry({
   const g = kFloatingGap;
 
   if (view.device == PreviewDevice.phone && view.isLandscape) {
-    const panelHeight = kFloatingPanelBelowHeight;
+    final panelHeight = slim ? kSlimPanelExtent : kFloatingPanelBelowHeight;
     final scale = _fit(
       frame,
-      width: available.width - 2 * m,
-      height: available.height - 2 * m - g - panelHeight,
+      width: available.width - m.horizontal,
+      height: available.height - m.vertical - g - panelHeight,
     );
     final device = Rect.fromLTWH(
-      m,
-      m,
+      m.left,
+      m.top,
       frame.width * scale,
       frame.height * scale,
     );
-    final panel = Rect.fromLTWH(m, device.bottom + g, device.width, panelHeight);
+    // The frame reaches past the body by the overhang on every side; the
+    // panel lines up with the body, a gap under it.
+    final o = _overhang(view, scale);
+    final inset = slim ? kSlimPanelInset : 0.0;
+    final panel = Rect.fromLTWH(
+      m.left + o + inset,
+      device.bottom - o + g,
+      device.width - 2 * (o + inset),
+      panelHeight,
+    );
     return ProjectWindowGeometry(
       view: view,
       logsOpen: logsOpen,
+      collapsed: slim,
       floating: true,
       transparent: transparent,
-      window: Size(device.right + m, panel.bottom + m),
+      window: Size(device.right + m.right, panel.bottom + m.bottom),
       panel: panel,
       device: device,
       deviceScale: scale,
@@ -232,35 +272,47 @@ ProjectWindowGeometry computeProjectWindowGeometry({
     );
   }
 
-  // Beside the device. The scale leaves room for the log, open or not, so
-  // opening the logs never resizes the device or runs the window off the
-  // screen. Only a landscape tablet is narrowed by this on a 1080p screen.
+  // Beside the device.
+  final panelWidth = slim ? kSlimPanelExtent : kFloatingPanelExtent;
   final scale = _fit(
     frame,
-    width: available.width - 2 * m - kFloatingPanelExtent - kPanelLogWidth - g,
-    height: available.height - 2 * m,
+    width: available.width - m.horizontal - panelWidth - g,
+    height: available.height - m.vertical,
   );
-  final panelWidth = kFloatingPanelExtent + (logsOpen ? kPanelLogWidth : 0);
   final deviceSize = Size(frame.width * scale, frame.height * scale);
-  final panel = Rect.fromLTWH(m, m, panelWidth, deviceSize.height);
+  // The panel is as tall as the device's body, not its frame, which reaches
+  // past the body by the overhang on every side; the gap is to the body too.
+  final o = _overhang(view, scale);
+  final inset = slim ? kSlimPanelInset : 0.0;
+  final panel = Rect.fromLTWH(
+    m.left,
+    m.top + o + inset,
+    panelWidth,
+    deviceSize.height - 2 * (o + inset),
+  );
   final device = Rect.fromLTWH(
-    panel.right + g,
-    m,
+    panel.right + g - o,
+    m.top,
     deviceSize.width,
     deviceSize.height,
   );
   return ProjectWindowGeometry(
     view: view,
     logsOpen: logsOpen,
+    collapsed: slim,
     floating: true,
     transparent: transparent,
-    window: Size(device.right + m, device.bottom + m),
+    window: Size(device.right + m.right, device.bottom + m.bottom),
     panel: panel,
     device: device,
     deviceScale: scale,
     placement: PanelPlacement.left,
   );
 }
+
+/// How far [view]'s frame reaches past the device's body, at [scale].
+double _overhang(PreviewView view, double scale) =>
+    (view.spec?.overhang ?? 0) * scale;
 
 /// The largest scale, at most 1, at which [frame] fits [width] × [height].
 double _fit(Size frame, {required double width, required double height}) {

@@ -7,33 +7,36 @@ import '../cloud/cloud_publish.dart';
 import '../theme/app_theme.dart';
 import '../util/open_url.dart';
 import '../widgets/app_dialog.dart';
+import '../widgets/list_row_icon.dart';
 import 'terminal/interactive_terminal_view.dart';
 
-/// The button that publishes the open project to Serverpod Cloud.
+/// The row that publishes the open project to Serverpod Cloud.
 ///
-/// Runs `serverpod cloud launch` in [PublishToCloudDialog]. An outline button
-/// with a cloud and its label; it lives in the project's side panel, which
-/// passes [expands] to stretch it across the panel.
+/// Runs `serverpod cloud launch` in [PublishToCloudDialog]. A clickable list
+/// row in its own section, drawn like the stack card's rows (`ListRowIcon`) — a blue icon,
+/// a title and a line under it — so the panel reads as one list.
 class PublishToCloudButton extends StatelessWidget {
-  const PublishToCloudButton({
-    super.key,
-    required this.publisher,
-    this.expands = false,
-  });
+  const PublishToCloudButton({super.key, required this.publisher});
 
   final CloudPublisher publisher;
 
-  /// Whether the button takes all the width it is given, its icon at the
-  /// start and its label centred in the rest.
-  final bool expands;
-
   @override
   Widget build(BuildContext context) {
-    return UnaButton.outline(
-      expands: expands,
-      onPressed: () => unawaited(showPublishToCloudDialog(context, publisher)),
-      leading: const PhosphorIcon(PhosphorIconsRegular.cloudArrowUp),
-      child: const Text('Publish to Cloud'),
+    final scheme = UnaTheme.of(context).colorScheme;
+    return UnaListSection(
+      dividerIndent: 0,
+      children: [
+        UnaListTile(
+          onTap: () => unawaited(showPublishToCloudDialog(context, publisher)),
+          leading: ListRowIcon(PhosphorIconsRegular.cloudArrowUp),
+          title: const Text('Publish to Cloud'),
+          subtitle: const Text('Deploy to Serverpod Cloud'),
+          trailing: PhosphorIcon(
+            PhosphorIconsRegular.caretRight,
+            color: scheme.mutedForeground,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -69,11 +72,15 @@ const _kTerminalHeight = 380.0;
 ///
 /// - **Running:** the live terminal and a Cancel button, which asks first.
 ///   Escape goes to the CLI while the terminal has focus; anything that would
-///   pop the dialog instead asks to cancel ([PopScope]).
+///   pop the dialog instead asks to cancel ([PopScope]). Once the user says
+///   Stop, the dialog closes: the run winds down on its own, and there is
+///   nothing left to show them.
 /// - **Succeeded:** the terminal is hidden for the project's addresses.
-/// - **Failed or cancelled:** the terminal stays, under a banner — the CLI's
-///   own error is in it, and nothing here tries to pick it out of the text.
-///   Try again starts a fresh run.
+/// - **Failed:** the terminal stays, under a banner — the CLI's own error is
+///   in it, and nothing here tries to pick it out of the text. Try again
+///   starts a fresh run.
+/// - **Cancelled** only shows in a dialog reopened while a cancel was still
+///   winding down: a banner and Close, no Try again.
 class PublishToCloudDialog extends StatefulWidget {
   const PublishToCloudDialog({super.key, required this.run});
 
@@ -103,10 +110,14 @@ class _PublishToCloudDialogState extends State<PublishToCloudDialog> {
       builder: (context) => const CancelPublishDialog(),
     );
     _confirming = false;
-    // It may have finished while the question was up.
+    if (!mounted) return;
     if (stop ?? false) {
+      // It may have finished while the question was up; cancel() then does
+      // nothing. Either way the dialog goes — Navigator.pop, not maybePop,
+      // which the PopScope would refuse while the run is still stopping.
       unawaited(run.cancel());
-    } else if (mounted) {
+      Navigator.of(context).pop();
+    } else {
       _terminalFocus.requestFocus();
     }
   }
@@ -261,9 +272,12 @@ class _PublishToCloudDialogState extends State<PublishToCloudDialog> {
       CloudPublishPhase.succeeded => [
         UnaButton(onPressed: close, child: const Text('Done')),
       ],
-      CloudPublishPhase.failed || CloudPublishPhase.cancelled => [
+      CloudPublishPhase.failed => [
         UnaButton.outline(onPressed: close, child: const Text('Close')),
         UnaButton(onPressed: _retry, child: const Text('Try again')),
+      ],
+      CloudPublishPhase.cancelled => [
+        UnaButton(onPressed: close, child: const Text('Close')),
       ],
     };
   }

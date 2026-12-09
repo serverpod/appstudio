@@ -4,6 +4,7 @@ import 'package:appstudio/widgets/determinate_progress.dart';
 import 'package:appstudio/widgets/error_banner.dart';
 import 'package:appstudio/widgets/settings_table.dart';
 import 'package:appstudio/widgets/panel_action_button.dart';
+import 'package:appstudio/widgets/panel_button_group.dart';
 import 'package:flutter/widgets.dart';
 import 'package:una/una.dart';
 import 'package:widgetbook/widgetbook.dart';
@@ -22,7 +23,8 @@ final componentsFolder = WidgetbookFolder(
           name: 'Message',
           builder: (_) => const ComponentCanvas(
             child: ErrorBanner(
-              message: 'Download failed. Check your internet connection and '
+              message:
+                  'Download failed. Check your internet connection and '
                   'try again.',
             ),
           ),
@@ -32,7 +34,8 @@ final componentsFolder = WidgetbookFolder(
           builder: (_) => const ComponentCanvas(
             child: ErrorBanner(
               message: 'serverpod create failed (exit code 1).',
-              log: 'Creating project "bookshelf"…\n'
+              log:
+                  'Creating project "bookshelf"…\n'
                   'Resolving dependencies…\n'
                   'Error: Directory ~/Projects/bookshelf already exists.',
             ),
@@ -53,7 +56,8 @@ final componentsFolder = WidgetbookFolder(
           name: 'Several lines',
           builder: (_) => const ComponentCanvas(
             child: CommandBlock(
-              command: '~/flutter/bin/flutter channel stable\n'
+              command:
+                  '~/flutter/bin/flutter channel stable\n'
                   '~/flutter/bin/flutter upgrade',
             ),
           ),
@@ -132,23 +136,27 @@ final componentsFolder = WidgetbookFolder(
     WidgetbookComponent(
       name: 'Panel action button',
       useCases: [
-        for (final (name, busy, failed, enabled) in [
-          ('Idle', false, false, true),
-          ('Busy', true, false, true),
-          ('Failed', false, true, true),
-          ('Disabled', false, false, false),
+        for (final (name, failed, enabled) in [
+          ('Idle', false, true),
+          ('Failed', true, true),
+          ('Disabled', false, false),
         ])
           WidgetbookUseCase(
             name: name,
             builder: (_) => ComponentCanvas(
               width: 200,
-              child: PanelActionButton(
-                label: 'Full Restart',
-                icon: PhosphorIconsRegular.arrowsCounterClockwise,
-                tooltip: 'Full restart',
-                busy: busy,
-                failed: failed,
-                onPressed: enabled ? () {} : null,
+              child: Center(
+                child: PanelButtonGroup(
+                  children: [
+                    PanelActionButton(
+                      label: 'Full Restart',
+                      icon: PhosphorIconsRegular.arrowsCounterClockwise,
+                      tooltip: 'Full restart',
+                      failed: failed,
+                      onPressed: enabled ? () {} : null,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

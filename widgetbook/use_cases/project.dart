@@ -78,11 +78,19 @@ final projectFolder = WidgetbookFolder(
           ),
           ('Desktop', PreviewView.desktop),
         ])
-          for (final logsOpen in [false, true])
+          for (final (suffix, logsOpen, collapsed) in [
+            ('', false, false),
+            (', logs open', true, false),
+            (', panel minimized', false, true),
+          ])
             WidgetbookUseCase(
-              name: logsOpen ? '$name, logs open' : name,
+              name: '$name$suffix',
               builder: (_) => studio(
-                StudioWindowMock(view: view, logsOpen: logsOpen),
+                StudioWindowMock(
+                  view: view,
+                  logsOpen: logsOpen,
+                  panelCollapsed: collapsed,
+                ),
               ),
             ),
         for (final (name, phase) in [
@@ -365,7 +373,11 @@ final projectFolder = WidgetbookFolder(
                 stack: const StackStatus(
                   server: StackPart(StackPartState.up, 'Running'),
                   database: StackPart(StackPartState.up, 'Running'),
-                  app: StackPart(StackPartState.busy, 'Launching'),
+                  app: StackPart(
+                    StackPartState.busy,
+                    'Launching',
+                    title: 'Demo app',
+                  ),
                 ),
               ),
               process: FakeFullRestart(),

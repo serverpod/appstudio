@@ -53,6 +53,7 @@ class StudioWindowMock extends StatefulWidget {
     this.status,
     this.stack,
     this.logsOpen = false,
+    this.panelCollapsed = false,
     this.dialogOpen = false,
     this.framed = false,
   });
@@ -82,6 +83,9 @@ class StudioWindowMock extends StatefulWidget {
   /// A project opens with the logs closed.
   final bool logsOpen;
 
+  /// The panel starts minimized; its own button brings it back.
+  final bool panelCollapsed;
+
   /// Draws the dialog barrier on the window's shapes, as the app does under a
   /// dialog — for a use case that draws the dialog over this.
   final bool dialogOpen;
@@ -95,6 +99,7 @@ class StudioWindowMock extends StatefulWidget {
   ProjectWindowGeometry get geometry => computeProjectWindowGeometry(
     view: view,
     logsOpen: logsOpen,
+    collapsed: panelCollapsed,
     transparent: true,
   );
 
@@ -134,7 +139,7 @@ class StudioWindowMock extends StatefulWidget {
       PreviewPhase.loadingApp || PreviewPhase.connecting => const StackStatus(
         server: StackPart(StackPartState.up, 'Running'),
         database: StackPart(StackPartState.up, 'Running'),
-        app: StackPart(StackPartState.busy, 'Launching'),
+        app: StackPart(StackPartState.busy, 'Launching', title: 'Demo app'),
       ),
       _ => FakeServerStatus.stackFor(status),
     };
@@ -147,10 +152,15 @@ class StudioWindowMock extends StatefulWidget {
 class _StudioWindowMockState extends State<StudioWindowMock> {
   late final _mode = PreviewModeController()
     ..setDevice(widget.view.device)
-    ..setOrientation(widget.view.orientation);
-  late final _logView = LogViewController()
+    ..setOrientation(widget.view.orientation)
+    ..setPanelCollapsed(widget.panelCollapsed && !widget.logsOpen);
+  late final LogViewController _logView = LogViewController()
     ..visible = widget.logsOpen
-    ..tab = widget.logTab;
+    ..tab = widget.logTab
+    // As `ProjectWindowController` does: the log brings the panel back.
+    ..addListener(() {
+      if (_logView.visible) _mode.setPanelCollapsed(false);
+    });
   late final _log =
       widget.log ??
       sampleRunnerLog(
@@ -191,6 +201,7 @@ class _StudioWindowMockState extends State<StudioWindowMock> {
         final geometry = computeProjectWindowGeometry(
           view: _mode.view,
           logsOpen: _logView.visible,
+          collapsed: _mode.panelCollapsed,
           transparent: true,
         );
         final layout = ProjectWindowLayout(
@@ -301,6 +312,7 @@ Widget studio(StudioWindowMock window) => StudioWindowMock(
   status: window.status,
   stack: window.stack,
   logsOpen: window.logsOpen,
+  panelCollapsed: window.panelCollapsed,
   framed: true,
 );
 
@@ -319,6 +331,7 @@ Widget overStudio(
       errorMessage: window.errorMessage,
       view: window.view,
       logsOpen: window.logsOpen,
+      panelCollapsed: window.panelCollapsed,
       dialogOpen: true,
     ),
     dialog: dialog,

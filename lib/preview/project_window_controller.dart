@@ -8,13 +8,17 @@ import '../widgets/app_dialog.dart';
 import 'preview_mode_controller.dart';
 import 'project_window_geometry.dart';
 
+/// The window's title with no project open: the start page and the screens
+/// that share its window.
+const kStartWindowTitle = 'Serverpod App Studio';
+
 /// Shapes the native window for whatever the app is showing.
 ///
 /// With no project, a small ordinary window for the start page and setup.
 /// With one, the window follows the preview: a phone or a tablet floats
 /// beside the panel in a borderless, see-through window sized to the two of
 /// them; the desktop preview fills an ordinary window with the panel docked
-/// on its left. Opening the logs widens the panel.
+/// on its left. The logs open inside the panel, so they change no size.
 ///
 /// The one place this policy lives, so the shell only draws [geometry] and
 /// the native side only does what [AppWindowPlatform] asks.
@@ -64,7 +68,7 @@ class ProjectWindowController extends ChangeNotifier {
     _started = true;
     final opening = name != null && _projectName == null;
     _projectName = name;
-    _setTitle(name ?? 'App Studio');
+    _setTitle(name ?? kStartWindowTitle);
     if (opening) {
       // The screen the window is on now, for the scale a tablet needs.
       unawaited(_refreshScreen());
@@ -95,11 +99,17 @@ class ProjectWindowController extends ChangeNotifier {
   }
 
   void _onLogsChanged() {
+    // The log needs the panel's width: opening it brings a minimized panel
+    // back for good, so closing it does not shrink the panel again.
+    if (_logsOpen() && _previewMode.panelCollapsed) {
+      _previewMode.setPanelCollapsed(false);
+      return; // That notified, and updated.
+    }
     if (_geometry == null || _geometry!.logsOpen == _logsOpen()) return;
-    _update(anchor: WindowAnchor.topRight);
+    _update();
   }
 
-  void _update({WindowAnchor anchor = WindowAnchor.center}) {
+  void _update() {
     final ProjectWindowGeometry? next;
     if (_projectName == null) {
       next = null;
@@ -107,11 +117,26 @@ class ProjectWindowController extends ChangeNotifier {
       next = computeProjectWindowGeometry(
         view: _previewMode.view,
         logsOpen: _logsOpen(),
+        collapsed: _previewMode.panelCollapsed,
         transparent: _window.supportsFloating,
         screen: _screen,
       );
     }
-    final layout = next?.windowLayout ??
+    final previous = _geometry;
+    // Minimizing or bringing back the panel keeps the device where it is:
+    // the panel's side of the window moves, not the device's.
+    final anchor =
+        next != null &&
+            previous != null &&
+            previous.view == next.view &&
+            previous.collapsed != next.collapsed
+        ? switch (next.placement) {
+            PanelPlacement.left => WindowAnchor.topRight,
+            PanelPlacement.below => WindowAnchor.topLeft,
+          }
+        : WindowAnchor.center;
+    final layout =
+        next?.windowLayoutFrom(anchor) ??
         const WindowLayout.normal(
           size: kStartWindowSize,
           minSize: kStartWindowMinSize,
@@ -122,16 +147,8 @@ class ProjectWindowController extends ChangeNotifier {
     final geometryChanged = next != _geometry;
     _geometry = next;
     if (layout != _applied) {
-      // Toggling the logs grows the panel away from the device beside it;
-      // everything else keeps the window's middle where it was.
-      final beside = next != null &&
-          next.floating &&
-          next.placement == PanelPlacement.left;
       _applied = layout;
-      _run(_window.applyLayout(_withAnchor(
-        layout,
-        beside ? anchor : WindowAnchor.center,
-      )));
+      _run(_window.applyLayout(layout));
     }
     if (geometryChanged) notifyListeners();
   }
@@ -142,30 +159,14 @@ class ProjectWindowController extends ChangeNotifier {
     _run(_window.setTitle(title));
   }
 
-  static WindowLayout _withAnchor(WindowLayout layout, WindowAnchor anchor) {
-    if (layout.anchor == anchor) return layout;
-    if (layout.floating) {
-      return WindowLayout.floating(
-        size: layout.size,
-        margin: layout.margin,
-        anchor: anchor,
-      );
-    }
-    return WindowLayout.normal(
-      size: layout.size,
-      minSize: layout.minSize,
-      resizable: layout.resizable,
-      frameKey: layout.frameKey,
-      anchor: anchor,
-    );
-  }
-
   /// Native window calls are fire-and-forget: a window that failed to go
   /// see-through is a cosmetic bug, not one worth an unhandled error.
   void _run(Future<void> future) {
-    unawaited(future.catchError((Object e) {
-      debugPrint('Window call failed: $e');
-    }));
+    unawaited(
+      future.catchError((Object e) {
+        debugPrint('Window call failed: $e');
+      }),
+    );
   }
 
   @override

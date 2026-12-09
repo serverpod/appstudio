@@ -63,7 +63,7 @@ void main() {
     final process = _FakeProcess();
     await pumpButton(tester, process);
 
-    expect(find.text('Full Restart'), findsOneWidget);
+    expect(find.bySemanticsLabel('Full Restart'), findsOneWidget);
     expect(isEnabled(tester), isTrue);
 
     await tester.tap(find.byType(UnaButton));
@@ -89,15 +89,12 @@ void main() {
     expect(find.text('Full restart (⇧⌘R)'), findsOneWidget);
   });
 
-  testWidgets('spins and refuses a second click while in flight', (
-    tester,
-  ) async {
+  testWidgets('is disabled, with no spinner, while in flight', (tester) async {
     final process = _FakeProcess(canRestart: false, isTransitioning: true);
     await pumpButton(tester, process);
 
-    // una swaps the spinner in a frame after the button is built.
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(UnaSpinner), findsOneWidget);
+    expect(find.byType(UnaSpinner), findsNothing);
     expect(isEnabled(tester), isFalse);
 
     await tester.tap(find.byType(UnaButton), warnIfMissed: false);
@@ -105,7 +102,10 @@ void main() {
     expect(process.calls, 0);
 
     await hover(tester);
-    expect(find.text('Restarting the server…'), findsOneWidget);
+    expect(
+      find.textContaining('waiting for the server to finish'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('with no project it is disabled', (tester) async {

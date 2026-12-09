@@ -268,7 +268,7 @@ class DialogUseCase extends StatelessWidget {
   }
 }
 
-/// The branded backdrop first-run setup and the start page sit on.
+/// The plain backdrop first-run setup and the start page sit on.
 const landingBackdrop = LandingScaffold(child: SizedBox.shrink());
 
 /// A standalone widget on the app's background, with room around it.

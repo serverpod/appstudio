@@ -46,7 +46,7 @@ void main() {
     expect(layout.size, kStartWindowSize);
     expect(layout.minSize, kStartWindowMinSize);
     expect(layout.frameKey, 'start');
-    expect(window.titles, ['App Studio']);
+    expect(window.titles, ['Serverpod App Studio']);
   });
 
   test('a project opens on a phone in a see-through window', () async {
@@ -65,36 +65,39 @@ void main() {
     expect(window.titles.last, 'demo');
   });
 
-  test('the desktop preview gets an ordinary window that keeps its size',
-      () async {
-    build();
-    controller.setProject('demo');
-    mode.setDevice(PreviewDevice.desktop);
-    await pumpEventQueue();
+  test(
+    'the desktop preview gets an ordinary window that keeps its size',
+    () async {
+      build();
+      controller.setProject('demo');
+      mode.setDevice(PreviewDevice.desktop);
+      await pumpEventQueue();
 
-    expect(controller.borderless, isFalse);
-    expect(DialogScrim.shaped, isFalse);
-    final layout = window.lastLayout!;
-    expect(layout.floating, isFalse);
-    expect(layout.resizable, isTrue);
-    expect(layout.frameKey, 'desktop');
-  });
+      expect(controller.borderless, isFalse);
+      expect(DialogScrim.shaped, isFalse);
+      final layout = window.lastLayout!;
+      expect(layout.floating, isFalse);
+      expect(layout.resizable, isTrue);
+      expect(layout.frameKey, 'desktop');
+    },
+  );
 
-  test('the logs grow the window away from the device beside the panel',
-      () async {
+  test('the logs open inside the panel and leave the window alone', () async {
     build();
     controller.setProject('demo');
     final closed = window.lastLayout!;
+    final applied = window.layouts.length;
+    var notified = 0;
+    controller.addListener(() => notified++);
 
     logs.value = true;
-    final open = window.lastLayout!;
-    expect(open.anchor, WindowAnchor.topRight);
-    expect(open.size.width, closed.size.width + kPanelLogWidth);
     expect(controller.geometry!.logsOpen, isTrue);
+    expect(notified, 1);
+    expect(window.layouts.length, applied);
 
     logs.value = false;
-    expect(window.lastLayout!.anchor, WindowAnchor.topRight);
-    expect(window.lastLayout!.size, closed.size);
+    expect(controller.geometry!.logsOpen, isFalse);
+    expect(window.lastLayout, closed);
   });
 
   test('something else about the logs changes nothing', () async {
@@ -142,7 +145,7 @@ void main() {
     expect(controller.geometry, isNull);
     expect(DialogScrim.shaped, isFalse);
     expect(window.lastLayout!.frameKey, 'start');
-    expect(window.titles.last, 'App Studio');
+    expect(window.titles.last, 'Serverpod App Studio');
   });
 
   test('drags and window buttons go to the native window', () {
@@ -153,5 +156,53 @@ void main() {
       ..press(WindowButton.minimize)
       ..press(WindowButton.close);
     expect(window.calls, ['startDrag', 'press:minimize', 'press:close']);
+  });
+
+  group('minimizing the panel', () {
+    test('keeps the device where it is, beside it and under it', () async {
+      build();
+      controller.setProject('demo');
+      await pumpEventQueue();
+
+      mode.togglePanel();
+      expect(controller.geometry!.collapsed, isTrue);
+      expect(controller.geometry!.panel.width, kSlimPanelExtent);
+      // The panel is on the left: the right edge, with the device, stays.
+      expect(window.lastLayout!.anchor, WindowAnchor.topRight);
+
+      mode.togglePanel();
+      expect(controller.geometry!.collapsed, isFalse);
+      expect(window.lastLayout!.anchor, WindowAnchor.topRight);
+
+      mode.setOrientation(PreviewOrientation.landscape);
+      expect(window.lastLayout!.anchor, WindowAnchor.center);
+      mode.togglePanel();
+      // Under the device: the top, with the device, stays.
+      expect(controller.geometry!.panel.height, kSlimPanelExtent);
+      expect(window.lastLayout!.anchor, WindowAnchor.topLeft);
+    });
+
+    test('opening the logs brings the panel back, for good', () async {
+      build();
+      controller.setProject('demo');
+      await pumpEventQueue();
+      mode.togglePanel();
+      expect(controller.geometry!.collapsed, isTrue);
+
+      logs.value = true;
+      expect(mode.panelCollapsed, isFalse);
+      expect(controller.geometry!.collapsed, isFalse);
+      expect(controller.geometry!.logsOpen, isTrue);
+
+      logs.value = false;
+      expect(controller.geometry!.collapsed, isFalse);
+    });
+
+    test('a project opens with the full panel', () {
+      build();
+      mode.togglePanel();
+      mode.projectOpened();
+      expect(mode.panelCollapsed, isFalse);
+    });
   });
 }

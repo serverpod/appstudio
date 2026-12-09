@@ -27,16 +27,19 @@ class WindowButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     if (leading != _apple) return const SizedBox.shrink();
     if (_apple) return _TrafficLights(onPressed: onPressed);
-    return UnaRow(
-      gap: GapSize.xs,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: UnaTheme.of(context).layoutTheme.gap(GapSize.xs),
       children: [
         UnaIconButton.ghost(
+          size: UnaButtonSize.sm,
           icon: const PhosphorIcon(PhosphorIconsRegular.minus),
           semanticLabel: 'Minimize',
           tooltip: 'Minimize',
           onPressed: () => onPressed(WindowButton.minimize),
         ),
         UnaIconButton.ghost(
+          size: UnaButtonSize.sm,
           icon: const PhosphorIcon(PhosphorIconsRegular.x),
           semanticLabel: 'Close',
           tooltip: 'Close',
@@ -47,10 +50,12 @@ class WindowButtons extends StatelessWidget {
   }
 }
 
-/// macOS's close, minimize and zoom, drawn as AppKit draws them: 12-point
-/// discs 8 points apart, their glyphs showing while the pointer is over any
-/// of them. Platform chrome, so the colours are AppKit's rather than the
-/// theme's.
+/// macOS's close, minimize and zoom, drawn as AppKit draws them: 14-point
+/// discs 9 points apart, each with a rim a shade darker than its fill, their
+/// glyphs showing while the pointer is over any of them, and a shade darker
+/// while held down. Platform chrome, so
+/// the colours are AppKit's rather than the theme's. Zoom is greyed out: the
+/// floating window is exactly its contents' size.
 class _TrafficLights extends StatefulWidget {
   const _TrafficLights({required this.onPressed});
 
@@ -63,66 +68,259 @@ class _TrafficLights extends StatefulWidget {
 class _TrafficLightsState extends State<_TrafficLights> {
   bool _hovered = false;
 
-  static const _close = Color(0xFFFF5F57);
-  static const _minimize = Color(0xFFFEBC2E);
-  static const _glyph = Color(0x99000000);
+  static const _size = 14.0;
+  static const _gap = 9.0;
+
+  static const _close = _LightColors(
+    fill: Color(0xFFFF5F57),
+    rim: Color(0xFFE0443E),
+    glyph: Color(0xFF8C1A10),
+  );
+  static const _minimize = _LightColors(
+    fill: Color(0xFFFEBC2E),
+    rim: Color(0xFFDEA123),
+    glyph: Color(0xFF985712),
+  );
+  static const _disabledLight = _LightColors(
+    fill: Color(0xFFDDDDDD),
+    rim: Color(0xFFC8C8C8),
+    glyph: Color(0x00000000),
+  );
+  static const _disabledDark = _LightColors(
+    fill: Color(0xFF4A4A4C),
+    rim: Color(0xFF5A5A5C),
+    glyph: Color(0x00000000),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final scheme = UnaTheme.of(context).colorScheme;
+    final dark = UnaTheme.of(context).brightness == Brightness.dark;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Row(
         mainAxisSize: MainAxisSize.min,
+        spacing: _gap,
         children: [
           _light(
-            color: _close,
-            glyph: PhosphorIconsBold.x,
+            colors: _close,
+            glyph: _Glyph.close,
             label: 'Close',
             onTap: () => widget.onPressed(WindowButton.close),
           ),
-          const SizedBox(width: 8),
           _light(
-            color: _minimize,
-            glyph: PhosphorIconsBold.minus,
+            colors: _minimize,
+            glyph: _Glyph.minimize,
             label: 'Minimize',
             onTap: () => widget.onPressed(WindowButton.minimize),
           ),
-          const SizedBox(width: 8),
           // Zoom does nothing here: the window is exactly its contents.
-          _light(color: scheme.border, label: 'Zoom'),
+          _light(
+            colors: dark ? _disabledDark : _disabledLight,
+            glyph: null,
+            label: 'Zoom',
+          ),
         ],
       ),
     );
   }
 
   Widget _light({
-    required Color color,
+    required _LightColors colors,
+    required _Glyph? glyph,
     required String label,
-    IconData? glyph,
     VoidCallback? onTap,
   }) {
+    return _Light(
+      colors: colors,
+      glyph: glyph,
+      label: label,
+      hovered: _hovered,
+      onTap: onTap,
+    );
+  }
+}
+
+/// One light. Pressed, it darkens as AppKit's do, and it fires when the
+/// mouse comes up over it — moving off first cancels, as on a real window.
+///
+/// A press here never moves the window: the panel's title row starts a
+/// drag on a pan, and a click that wobbles a pixel or two would otherwise
+/// be taken for one — the native move then swallows the mouse-up, and the
+/// click is lost. The light's own pan recognizer sees the pointer first and
+/// wins that contest, and does nothing.
+class _Light extends StatefulWidget {
+  const _Light({
+    required this.colors,
+    required this.glyph,
+    required this.label,
+    required this.hovered,
+    required this.onTap,
+  });
+
+  final _LightColors colors;
+  final _Glyph? glyph;
+  final String label;
+
+  /// Whether the pointer is over any of the three, which shows the glyphs.
+  final bool hovered;
+  final VoidCallback? onTap;
+
+  @override
+  State<_Light> createState() => _LightState();
+}
+
+class _LightState extends State<_Light> {
+  bool _down = false;
+  bool _inside = false;
+
+  bool get _pressed => _down && _inside;
+
+  void _track(Offset local) {
+    final inside = (Offset.zero & context.size!).contains(local);
+    if (inside != _inside) setState(() => _inside = inside);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = widget.onTap;
+    final colors = _pressed ? widget.colors.pressed : widget.colors;
+    final paint = CustomPaint(
+      size: const Size.square(_TrafficLightsState._size),
+      painter: _LightPainter(
+        colors: colors,
+        glyph: widget.hovered || _pressed ? widget.glyph : null,
+      ),
+    );
     return Semantics(
       button: true,
       enabled: onTap != null,
-      label: label,
+      label: widget.label,
+      onTap: onTap,
       child: GestureDetector(
-        onTap: onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0x1F000000), width: 0.5),
-          ),
-          child: SizedBox.square(
-            dimension: 12,
-            child: _hovered && glyph != null
-                ? Icon(glyph, size: 8, color: _glyph)
-                : null,
-          ),
-        ),
+        // Claims the drag, so the title row never starts a window move here.
+        onPanStart: (_) {},
+        behavior: HitTestBehavior.opaque,
+        child: onTap == null
+            ? paint
+            : Listener(
+                onPointerDown: (event) => setState(() {
+                  _down = true;
+                  _inside = true;
+                }),
+                onPointerMove: (event) => _track(event.localPosition),
+                onPointerUp: (event) {
+                  final fire = _pressed;
+                  setState(() => _down = false);
+                  if (fire) onTap();
+                },
+                onPointerCancel: (_) => setState(() => _down = false),
+                child: paint,
+              ),
       ),
     );
   }
+}
+
+@immutable
+class _LightColors {
+  const _LightColors({
+    required this.fill,
+    required this.rim,
+    required this.glyph,
+  });
+
+  final Color fill;
+  final Color rim;
+  final Color glyph;
+
+  /// Held down: the disc a shade darker, as AppKit draws it.
+  _LightColors get pressed => _LightColors(
+    fill: Color.lerp(fill, const Color(0xFF000000), 0.2)!,
+    rim: Color.lerp(rim, const Color(0xFF000000), 0.2)!,
+    glyph: glyph,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is _LightColors &&
+      other.fill == fill &&
+      other.rim == rim &&
+      other.glyph == glyph;
+
+  @override
+  int get hashCode => Object.hash(fill, rim, glyph);
+}
+
+enum _Glyph { close, minimize }
+
+class _LightPainter extends CustomPainter {
+  const _LightPainter({required this.colors, required this.glyph});
+
+  final _LightColors colors;
+  final _Glyph? glyph;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    final disc = Rect.fromCircle(center: center, radius: radius);
+
+    // A touch lighter towards the bottom, as AppKit's are.
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            colors.fill,
+            Color.lerp(colors.fill, const Color(0xFFFFFFFF), 0.12)!,
+          ],
+        ).createShader(disc),
+    );
+    canvas.drawCircle(
+      center,
+      radius - 0.5,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = colors.rim,
+    );
+
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..color = colors.glyph;
+    switch (glyph) {
+      case _Glyph.close:
+        const arm = 3.0;
+        canvas
+          ..drawLine(
+            center + const Offset(-arm, -arm),
+            center + const Offset(arm, arm),
+            stroke,
+          )
+          ..drawLine(
+            center + const Offset(arm, -arm),
+            center + const Offset(-arm, arm),
+            stroke,
+          );
+      case _Glyph.minimize:
+        const half = 3.6;
+        canvas.drawLine(
+          center + const Offset(-half, 0),
+          center + const Offset(half, 0),
+          stroke,
+        );
+      case null:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LightPainter old) =>
+      old.colors != colors || old.glyph != glyph;
 }

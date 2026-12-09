@@ -83,7 +83,7 @@ class _StudioShellState extends State<StudioShell> {
   /// greys the item out on the same condition, and this shell is not even built
   /// in that state, so this is the belt to that pair of braces: every route in
   /// goes through here — the menu item, `AgentController`'s handler and the
-  /// toolbar's warning badge — and the one thing Settings could offer then is a
+  /// panel's missing-tools warning — and the one thing Settings could offer then is a
   /// Tools tab duplicating the setup screen already on top of it.
   Future<void> _showSettings(SettingsTab tab) async {
     if (widget.toolchains.needsSetup) return;
@@ -102,7 +102,7 @@ class _StudioShellState extends State<StudioShell> {
 
   bool _closing = false;
 
-  /// The toolbar's back button: what File → Close does, and guarded the same
+  /// The panel's close-project button: what File → Close does, and guarded the same
   /// way against a second press while the server is still going down.
   Future<void> _closeProject() async {
     if (_closing || !widget.session.hasProject) return;

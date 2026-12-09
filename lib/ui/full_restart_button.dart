@@ -26,14 +26,16 @@ class FullRestartButton extends StatelessWidget {
     return ListenableBuilder(
       listenable: process,
       builder: (context, _) {
+        // Disabled, not spinning, while the server comes up or goes down:
+        // the stack card shows that.
         final busy = process.isTransitioning;
 
         return PanelActionButton(
           label: 'Full Restart',
           icon: PhosphorIconsRegular.arrowsCounterClockwise,
-          busy: busy,
           tooltip: busy
-              ? 'Restarting the server…'
+              ? 'Full restart — waiting for the server to finish starting or '
+                    'stopping'
               : 'Full restart (${shortcutHint('R', shift: true)})',
           onPressed: process.canRestart
               ? () => unawaited(process.restart())

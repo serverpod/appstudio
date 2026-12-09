@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// What the toolbar's status says about the server.
+/// What the side panel's status says about the server.
 enum ServerStatusKind {
   /// Up and serving — a green dot.
   running,
@@ -12,7 +12,7 @@ enum ServerStatusKind {
   busy,
 }
 
-/// The server's state in one line, for the toolbar.
+/// The server's state in one line, under the stack card.
 @immutable
 class ServerStatus {
   const ServerStatus.running([this.message = 'Running'])
@@ -67,7 +67,7 @@ enum StackPartState { up, down, busy }
 /// One row of the stack card.
 @immutable
 class StackPart {
-  const StackPart(this.state, this.caption);
+  const StackPart(this.state, this.caption, {this.title, this.link});
 
   final StackPartState state;
 
@@ -75,12 +75,29 @@ class StackPart {
   /// failed", or for the app, its address.
   final String caption;
 
-  @override
-  bool operator ==(Object other) =>
-      other is StackPart && other.state == state && other.caption == caption;
+  /// The part's own name, when it has one worth more than the row's generic
+  /// one — the app's, "Fridgechef app" rather than "App".
+  final String? title;
+
+  /// Where the part is served, when it can be opened: the app's address,
+  /// drawn as a link in place of [caption].
+  final Uri? link;
+
+  /// This part under [title], or as it is when [title] is null.
+  StackPart titled(String? title) => title == null
+      ? this
+      : StackPart(state, caption, title: title, link: link);
 
   @override
-  int get hashCode => Object.hash(state, caption);
+  bool operator ==(Object other) =>
+      other is StackPart &&
+      other.state == state &&
+      other.caption == caption &&
+      other.title == title &&
+      other.link == link;
+
+  @override
+  int get hashCode => Object.hash(state, caption, title, link);
 }
 
 /// The full stack a project runs — server, database, app — one part each.

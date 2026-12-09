@@ -74,7 +74,8 @@ class ProjectWindowLayout extends StatelessWidget {
 /// A dialog over the floating window spans the panel and the device; its
 /// ordinary barrier would tint the transparent gaps around them, which shows
 /// as a grey sheet over the desktop. So `showAppDialog` leaves its barrier
-/// clear there and this dims and blurs the panel and the device, each in its
+/// clear there and this dims the panel and the device (blurring them only if
+/// the theme's barrier blurs), each in its
 /// own outline. The dialog's own shadow is not clipped, and falls across the
 /// gaps as it would over any window.
 class ShapedDialogScrim extends StatelessWidget {
@@ -94,7 +95,7 @@ class ShapedDialogScrim extends StatelessWidget {
     final scale = geometry.deviceScale;
     final color =
         theme.alertDialogTheme.barrierColor ?? const Color(0x1A000000);
-    final blur = theme.alertDialogTheme.barrierBlurSigma ?? 2;
+    final blur = theme.alertDialogTheme.barrierBlurSigma ?? 0;
 
     Widget scrim(Rect rect, BorderRadius radius) => Positioned.fromRect(
       rect: rect,
@@ -118,7 +119,10 @@ class ShapedDialogScrim extends StatelessWidget {
           child: IgnorePointer(
             child: Stack(
               children: [
-                scrim(geometry.panel, FloatingSurface.radiusOf(theme)),
+                scrim(
+                  geometry.panel,
+                  FloatingSurface.radiusOf(theme, pill: geometry.collapsed),
+                ),
                 scrim(
                   body,
                   BorderRadius.circular((spec?.outerRadius ?? 0) * scale),

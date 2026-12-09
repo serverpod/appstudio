@@ -6,16 +6,17 @@ Flutter IDE for **Serverpod 4.1** projects, on macOS, Windows and Linux: open a 
 
 ```
 lib/
-  main.dart              # ShadApp, wires controllers
+  main.dart              # UnaApp, wires controllers
   agent/                 # OpenCode serve client, SSE, AgentController, transcript
-  ui/                    # studio_shell, preview_pane, left_pane, server_log/, agent/, settings/
+  ui/                    # studio_shell, preview_pane, panel/, server_log/, agent/, settings/
   runner/                # Serverpod runner: protocol, client, discovery, log mirror, ownership
-  preview/               # CEF preview: device modes, theme shim, surface sync
+  preview/               # CEF preview: devices, project window geometry + controller, theme shim
+  platform/              # Host seam, menus, app_window.dart (native window channel)
   process/               # ServerpodProcessController (runner lifecycle, actions), ProjectCreator
   session/               # ProjectSession (open project, recents)
-  theme/                 # Shad themes, layout constants, ThemeController
+  theme/                 # una themes (Slate + brand accent), ThemeController
   toolchain/             # Probe + install CLT, Flutter, Serverpod CLI (official sources)
-  widgets/               # Shared UI (IconSegmentedControl, MenuItemTile)
+  widgets/               # Shared UI (PanelActionButton, SettingsTable, ErrorBanner, showAppDialog)
 test_driver/             # Driver-enabled entry points for the Dart MCP server
 widgetbook/              # `make widgetbook`: catalog, host, fakes (see Widgetbook)
 packages/
@@ -27,7 +28,8 @@ tool/
   linux/build_appimage.sh, linux/appcast.sh           # the Linux AppImage and its feed
 ```
 
-UI reference for design patterns: `../cloudui/cloudui_flutter/`.
+The UI is `package:una` — load the `una-overview` skill (`.claude/skills/una-overview`)
+before writing or reviewing UI code. See UI & design.
 
 ## Agent (OpenCode) — switched off
 
@@ -48,7 +50,7 @@ Off, three things step back, and each reads the flag directly:
   section: `_neverInferred` in `project_settings.dart` had to stop keying off
   `builtIn` for this, because the projects that already carry an `opencode.json`
   are still on disk.
-- **The left panel drops its Agent tab** and shows the server log alone, and
+- **The log panel drops its Agent tab** and shows the logs alone, and
   **Settings drops its Providers tab** — which configures keys for this agent
   and nothing else, so one pane is left and the tab strip goes with it. The
   dialog coerces a caller asking for Providers onto Tools: the App menu still
@@ -85,10 +87,10 @@ migrations are commands on the same connection.
 
 - `lib/runner/runner_protocol.dart` decodes the protocol (pure Dart, Widgetbook
   feeds it), `runner_client.dart` is the wire, `runner_discovery.dart` finds a
-  project's runner, `runner_log.dart` mirrors its history for the log pane,
+  project's runner, `runner_log.dart` mirrors its history for the log panel,
   `runner_ownership.dart` records which runner is ours.
   `ServerpodProcessController` owns the policy; `RunnerActionsView` is what the
-  toolbar and the log pane see.
+  side panel and the menus see.
 - **Ground truth is the CLI source** — `serverpod_cli-4.1.0-beta.1/lib/src/runner/`
   in the pub cache (`runner_event.dart`, `runner_snapshot.dart`,
   `runner_socket_server.dart`, `runner_discovery.dart`) — and a live runner:
@@ -179,6 +181,21 @@ migrations are commands on the same connection.
   state while it re-resolves: a live runner is reattached (fresh snapshot); a
   manifest with exit code 0 means someone stopped it (idle, with a log line); no
   exit code or a non-zero one is a failure.
+- **A failure's status says what the runner said, not just its exit code.**
+  The log keeps the exit-code line; the status detail is the runner's own
+  error. Two paths, because a runner can die before App Studio attaches:
+  - **Refused at startup** — a port held by something that is not a runner
+    (the CLI moves aside only for another runner). The runner exits within
+    milliseconds, before the 250 ms attach poll finds it, so `serverpod
+    runner start` exits 1 and the reason is only in `runner.log`.
+    `runnerStartupError` reads the last `[ERROR]`/`[FATAL]` line of the run
+    whose `--- serverpod runner <pid> started ---` marker matches the pid the
+    CLI printed. Not the CLI's stdout: it wraps that tail to terminal width.
+    Verified live with 8080 held by a dummy listener.
+  - **Died after attach** — the newest error the runner logged within
+    `kRunnerExitReasonWindow` (10 s) of going away
+    (`RunnerLog.latestRunnerError`). Older errors are skipped: they are more
+    likely a request the pod failed long before.
 - **A runner someone starts while the project is open is attached to.** The
   project's `AGENTS.md` (`assets/AGENTS_template.md`) tells the agent to run
   `serverpod runner start` when nothing is running, and App Studio may well be
@@ -202,7 +219,7 @@ migrations are commands on the same connection.
   the template names a package by anything but the placeholder.
 - **Only phase-level changes notify the controller's listeners** — stage, preview
   URL, app launching/running, registration code. Every listener of the process
-  rebuilds the shell, and a busy server logs many times a second; the log pane
+  rebuilds the shell, and a busy server logs many times a second; the log panel
   listens to `RunnerLog` for the rest. A test pins this.
 
 ### A local database a crash left damaged
@@ -223,8 +240,9 @@ an earlier case).
   of its text files (`PG_VERSION`, `postgresql.conf`, `pg_hba.conf`,
   `pg_ident.conf`) holds a NUL byte. It reads the disk, not the log, so it does
   not depend on the CLI's wording.
-- **The status then reads "Database error" and Reset Database replaces Try
-  Again** (`DatabaseRepairView`, `ui/server_status_bar.dart`): a retry would
+- **The status then reads "Database error", the stack card's Database row
+  goes red with "Damaged", and Reset Database replaces Try Again**
+  (`DatabaseRepairView`, `ui/panel/stack_status_card.dart`): a retry would
   fail the same way. `ResetDatabaseDialog` asks first — the data is lost.
 - **`resetDatabase()` deletes what `EmbeddedPostgres.reset()` deletes** — the
   data directory, `run` beside it, and the pid, log, state and password files
@@ -282,14 +300,79 @@ longer touches it. `dart_mcp`, `xterm` and `kyroon_pty` left `pubspec.yaml` with
 it. `xterm` is back for Publish to Cloud's terminal, with `flutter_pty2` rather
 than `kyroon_pty` — see Publish to Cloud for why.
 
-## Toolbar, Server menu and Logs menu
+## The side panel, Server menu and Logs menu
+
+The toolbar is gone. Everything the project window offers besides the preview
+is in `SidePanel` (`ui/panel/side_panel.dart`). Its title row holds, floating,
+the window's own buttons, a **close-project** button (`caretLeft`) and the
+project's name. Under it, a row of actions: **Hot Restart** and **Full
+Restart** as one `PanelButtonGroup`, **Show/Hide Logs** as a group of its
+own, and **Open in …** at the right end, with a rule under the row. Then,
+top to bottom: a missing-tools warning; the stack status card; **Publish to
+Cloud**, a clickable list row drawn like the stack's (`ListRowIcon`); and at
+the panel's foot the preview card, with no label — device (Phone, Tablet,
+Desktop), **Rotate Device** (disabled on the desktop, which has no orientation) and the previewed app's light and
+dark as icons alone. The card's segmented controls are `ControlSize.sm`, so
+they are a small button's height glass or not, and Rotate Device is a pill
+of that height (`UnaButton.glass` on Liquid Glass, an outlined pill
+elsewhere) with its label in the foreground ink. Under a landscape phone the
+body splits in two halves that start level: the status on the left, Publish
+to Cloud over the preview card on the right, nothing pinned to the foot. (The
+missing-tools warning sits outside the gapped column, so while it is absent
+no gap pushes the stack down.) How the panel sits in the window is *The
+project window*, under Preview panel.
+
+- **The logs replace everything under the action row** until they are toggled
+  off; the title and action rows stay, so the toggle is always where it was. They change no
+  size: the panel is always wide enough for the log (`kPanelLogWidth`).
+- **The panel minimizes** (`sidebarSimple`, at the right of the title row,
+  before Windows' own buttons) to a strip of icons: a column beside a device
+  or the desktop, a row under a landscape phone, in every layout. From the
+  start: the toggle back, Close project (its tooltip names the project), Hot
+  and Full Restart and the logs as stacked `PanelButtonGroup`s, and the
+  stack's parts as small cards (`StackStatusIcons`) — icon over light in a
+  column, side by side in a pill in a row, which is too short for both
+  stacked; name and state in the tooltip, and the app's opens its address.
+  At the far end the preview card as icon groups: device, Rotate Device and
+  the theme, the chosen ones marked (`PanelActionButton.selected`). Spacing
+  only, no rules. **Left out on purpose**: the window's buttons, Open in …
+  and Publish to Cloud — the full panel has them. The room between the ends
+  moves the window. **In a column every tooltip opens to the right**, its
+  arrow on its left edge: the strip overrides the theme's tooltip anchor
+  (`AnchorAuto` with both anchors `centerRight` — una mirrors the follower
+  point). The state is `PreviewModeController.panelCollapsed`, reset to the
+  full panel on every project open, and **showing the logs brings the full
+  panel back for good** — `ProjectWindowController` clears it, so hiding them
+  again does not shrink it.
+- **A disabled Rotate Device shows no tooltip**: on the desktop there is
+  nothing to explain. The restarts keep theirs, which say what to wait for.
+
+- **The panel takes narrow interfaces** — `ServerStatusView`,
+  `FullRestartView`, `DatabaseRepairView`, `RunnerActionsView`,
+  `ExternalEditorsView`, `CloudPublisher`, `ToolsView` — and the log as a
+  widget slot (`LogPanel` in the app, the controller-free `LogPanelView` in
+  Widgetbook). `StudioShell` hands it the real controllers.
+- **Close project does what File → Close does** — the server is stopped
+  first, then the start page comes back. `StudioShell._closeProject` guards a
+  second press while the stop is still running.
+- **The missing-tools warning is the old toolbar badge's job**: a required
+  tool App Studio cannot supply never reaches first-run setup, so this
+  `UnaAlert` (`missingRequired`, with a button to Settings → Tools) is the only
+  place it surfaces. It draws nothing while the toolchain is complete.
 
 ### Hot Restart and Full Restart
 
-**Hot Restart** (⚡ `zap`, ⌘R) and **Full Restart** (`refreshCcwDot`, ⇧⌘R),
-fast and slow. Both are `ToolbarActionButton` — an outline icon button with a
-spinner in the icon's place while busy — so they cannot drift in size or
-spinner size. Both are also in the **Server** menu.
+**Hot Restart** (`lightning`, ⌘R) and **Full Restart**
+(`arrowsCounterClockwise`, ⇧⌘R), fast and slow. Both are `PanelActionButton`
+(`widgets/panel_action_button.dart`) — a small icon button with its name as
+the semantics label and its tooltip always on — so the two cannot drift in
+size or in how they show being unavailable. **Neither spins**: while the
+server is starting or stopping, or a hot restart runs, they are disabled and
+the tooltip says why — the stack card already shows what is in flight. The logs toggle uses it too. Each sits in a `PanelButtonGroup`
+(`widgets/panel_button_group.dart`): a capsule of Liquid Glass (the bars'
+glass, `UnaGlassLevel.bar`) with ghost buttons on it where una draws Liquid
+Glass — macOS — and an outlined `UnaButtonGroup` elsewhere, never frosted
+glass. Both restarts are also in the **Server** menu.
 
 - **There is no Hot Reload button, on purpose.** The runner watches the project
   and hot-reloads on every save; a button would only repeat what has already
@@ -305,9 +388,9 @@ spinner size. Both are also in the **Server** menu.
 - It reads `RunnerActionsView`, is live only while a runner is attached with
   its server `running`, and only one runner action runs at a time. A failure
   tints the icon destructive and puts the runner's message in the tooltip.
-- **Icon-only, so the tooltip is load-bearing** and carries the name as well as
-  the reason it is unavailable. `label` is still passed: it becomes
-  `semanticLabel`, which is otherwise the icon glyph and nothing.
+- **The tooltip says why a button is unavailable**, so it must open over a
+  disabled one. `UnaTooltip` owns its `MouseRegion`, so it does — no wrapper
+  needed.
 - **Full Restart replaced separate Start and Stop icons.** They were two controls
   for one question, and the pair invited the state that actually breaks things:
   stopped on purpose, with a preview pane and an agent still waiting for a server
@@ -332,16 +415,17 @@ spinner size. Both are also in the **Server** menu.
 
 Between View and Window (`MacAppMenu._installServerMenu`): **Hot Restart** ⌘R,
 **Full Restart** ⇧⌘R, then **Create and Apply Migrations** ⌘M and **Create
-Repair Migration**. Everything that acts on the running server, in one place;
-the log pane carries no actions.
+Repair Migration**. Migrations live only here; the panel carries the restarts
+and the log carries no actions.
 
 - **Its own listener on the process** (`_syncServerMenu`), not `_sync`, which
   rebuilds Open Recent and is too much to redo on every server state change.
-  Each item is enabled exactly when its toolbar counterpart is, and the handler
+  Each item is enabled exactly when its panel counterpart is, and the handler
   re-checks, since a shortcut can land before the menu catches up.
 - **⌘M was Window → Minimize.** `MainMenu.xib` no longer gives Minimize a key
   equivalent: two items on one shortcut leave AppKit to pick whichever menu it
-  searches first. Minimize is still in the Window menu and the title bar.
+  searches first. Minimize is still in the Window menu, and in the title bar
+  or the floating panel's traffic lights.
 - **Create and Apply is one command because "migrate" is one intent.** It
   creates a migration from the models, then applies whatever is pending — even
   when nothing new was created, since an earlier migration may still be
@@ -352,101 +436,74 @@ the log pane carries no actions.
 - The commands raise a dialog and toasts, so they live in
   `ui/migration_commands.dart` as functions of a `BuildContext`, and
   `main.dart` runs them with the navigator's — the menu bar sits above
-  `ShadApp`.
+  `UnaApp`.
 
-### The window minimum, and the toolbar that folds to fit it
+### The stack card
 
-- **The log panel's minimum is half what it was**: 29 columns of message
-  (`_kMinLogColumns`) plus the level and time columns, ~355 px instead of the
-  ~710 an 80-column line took. Longer lines wrap.
-- **The window's minimum width fell by the same amount**, 1024 → 670
-  (`MainFlutterWindow.swift`; `kMinAppWindowSize` in `widgetbook/host.dart`
-  must match it — the catalog test builds the window there).
-- **The toolbar folds only when it has to — measured, not at a breakpoint.**
-  The editor buttons and Publish to Cloud sit in a `FirstThatFits`
-  (`widgets/first_that_fits.dart`): their full form is laid out at its natural
-  width and used if it fits in what is left after the status's minimum
-  (`StudioToolbar.minStatusWidth`, 180) and the two restart buttons; otherwise
-  the compact form — one "Open in…" menu and a Publish icon. A fixed 960 px
-  breakpoint folded them in windows with plenty of room, since the right width
-  depends on which editors the project has.
-- `FirstThatFits` paints, hit-tests and exposes to semantics only the chosen
-  child, and its element reports only that one as on stage, so `find` and the
-  inspector see one toolbar, not both versions.
-- **The compact window's minimum width is 320** (`kCompactMinWindowWidth`),
-  set by the ~222 px control bar under the frame: at 240 the bar overflowed and
-  the portrait frame was a 160 px sliver, and 300 still overflowed while
-  resizing in the app. `test/preview/compact_control_bar_test.dart` measures
-  the bar against it, but the test passes at 300 — the app needs the extra.
-- The minimum-size catalog test builds the window as a project opens — log
-  hidden (`StudioWindowMock(showLog: false)`). With the log shown, the test
-  font (every glyph a full em) doubles the measured log minimum and would
-  report overflows no real window has.
+`StackStatusCard` (`ui/panel/stack_status_card.dart`) is three rows —
+**Server**, **Database**, **App** — each with a light: a glowing green while
+up, red while down, a spinner on its way (`StackLight`). It has no heading;
+the three rows say what it is. **Only while stopped is there a footer**:
+why, with View Logs and Try Again / Reset Database. Running, three green rows
+say it; starting, the rows' spinners and the preview's loading screen do, so
+the small grey line that named the runner's operation was dropped. Its rules run edge to edge (`dividerIndent: 0`), and
+the rows' icons are a little larger than a list's, in `tint`.
 
-### The server status replaced the project name and path
-
-The toolbar starts with a **back button** (`chevronLeft`, ghost), then
-`ServerStatusIndicator`: a green dot (running), a red
-rounded square (stopped, failed or failed to build — the reason in the
-tooltip), or a spinner beside the latest thing the runner is doing. The panel
-toggle that used to lead the bar is Logs → Show/Hide Logs.
-
-- **Back closes the project**, exactly as File → Close does — the server is
-  stopped first, then the start page comes back. `StudioShell._closeProject`
-  guards a second press while the stop is still running.
-- **While the server is stopped, the status carries View Logs and Try Again**
-  (`ui/server_status_bar.dart`). View Logs opens the panel on the server log;
-  Try Again is Full Restart (`FullRestartView.restart`), so on a failed build it
-  is `retryStart`, like the icon. They hide while the restart is in flight.
-  They fold to icon buttons (`FirstThatFits`) rather than claim more than
-  `minStatusWidth`: the stopped messages are short, which is what leaves room.
-  The message is capped at what the icon form leaves and ellipsizes past it —
-  "Database error" is the longest, and overflowed by 8 px in the test font
-  before the cap.
-- **With a damaged local database, Try Again is Reset Database** — see *A
-  local database a crash left damaged*.
-
-- **It is the only place an operation in flight is shown.** The log's pinned
-  footer of running operations was dropped once the status named them: the log
-  records what finished, the status says what is happening.
-- **The compact window shows the mark alone** (`showMessage: false`) at the left
-  of `CompactControlBar`, the bar under the device — the toolbar is gone in
-  that mode, and there is no room for the line. The message moves to the
-  tooltip. Desktop-minimized keeps the preview header, not this bar, and shows
-  no status.
-
-- `ServerpodProcessController.serverStatus()` computes it; `status` wraps it as
-  a `ServerStatusView` listening to the controller *and* its `RunnerLog`,
-  because the operations it names arrive on the log, which the controller
-  deliberately does not notify for.
-- **Latest wins.** Of the runner's operations in flight, the most recently
-  started names the status; with none, the phase does ("Fetching packages",
-  "Starting the server", the app's `launchStage`).
-- **An operation must run 400 ms (`kStatusOperationDelay`) before it shows.**
-  The pod reports every non-internal log scope as an operation — an endpoint
-  call included — and those last milliseconds; shown at once, a busy server
-  would flicker a spinner on every request. A younger one is waited out:
-  `ServerStatus.settlesIn` tells the indicator when to look again.
-- **Open method streams (`STREAM <endpoint>.<method>`) are never shown.** A
-  stream is in flight for as long as a client stays connected, so it held the
-  spinner up for the whole run of an app that streams. The status skips it;
-  the log still records it.
-- Runner labels lose the trailing dots the CLI writes for a terminal.
+- `ServerpodProcessController.stackStatus()` computes the rows
+  (`StackStatus` in `runner/server_status.dart`); `serverStatus()` the line.
+  `status` wraps both as a `ServerStatusView` listening to the controller *and*
+  its `RunnerLog`, because the operations the line names arrive on the log,
+  which the controller deliberately does not notify for.
+- **The database follows the server.** The runner reports no state of its own
+  for the embedded Postgres; it comes up and goes down with the server. The one
+  exception is a database App Studio found damaged: then only it is red, with
+  "Damaged" (and "Resetting" while `resetDatabase()` runs).
+- **Once the app is up, its row is titled with the app's name** ("Fridgechef
+  app", `StackPart.title`) and its caption is the address as a link
+  (`StackPart.link`): underlined on hover, with an arrow to the top right,
+  opened in the browser (`onOpenLink`, `openUrl` by default).
+- **While the stack is stopped, the footer carries View Logs and Try Again.**
+  View Logs opens the logs (and is gone while they are open); Try Again is
+  Full Restart (`FullRestartView.restart`), so on a failed build it is
+  `retryStart`. **With a damaged local database it is Reset Database** — see
+  *A local database a crash left damaged*. Both hide while the restart is in
+  flight.
+- **`serverStatus()` still names the operation in flight, and nothing shows
+  it now.** The rules below are kept for whatever shows it next; the card
+  reads only the stopped line from it.
+  - **Latest wins.** Of the runner's operations in flight, the most recently
+    started names the line; with none, the phase does ("Fetching packages",
+    "Starting the server", the app's `launchStage`).
+  - **An operation must run 400 ms (`kStatusOperationDelay`) before it
+    counts.** The pod reports every non-internal log scope as an operation —
+    an endpoint call included — and those last milliseconds.
+    `ServerStatus.settlesIn` says when a younger one would.
+  - **Open method streams (`STREAM <endpoint>.<method>`) are never named.** A
+    stream is in flight for as long as a client stays connected. The log
+    still records it.
+  - Runner labels lose the trailing dots the CLI writes for a terminal.
 
 ### The Logs menu, and `LogViewController`
 
 - **A project opens with the log hidden** (`LogViewController.projectOpened`,
   from `main.dart`'s session listener, on every open and switch). The preview
-  is what a user opened the project for; the log is Logs → Show Logs away.
+  is what a user opened the project for; the log is Show Logs away.
+- **The log lives in the panel** (`ui/panel/log_panel.dart`) and replaces
+  everything under the panel's title row while it is open, in every layout.
+  One tab per log — the agent when it is on, the server, then each Flutter
+  app — as a segmented control, or just "Server log" when there is one.
+- The log's minimum is 29 columns of message (`_kMinLogColumns`) plus the level
+  and time columns; longer lines wrap.
 
 Right of Server: **Show/Hide Logs** (⌘L), one checked item per log (Server, then each
 Flutter app by name), and a **Log Level** submenu (Debug, Info, Warning, Error).
 
 - The panel's visibility, selected tab and level live in `LogViewController`
   (created in `main.dart`), not in widget state: the menu bar sits above
-  `ShadApp` and can only reach state outside a `State`. The panel, the level
-  select and the menu all read and write the one controller; the select is
-  keyed on the level because `ShadSelect.initialValue` is read once.
+  `UnaApp` and can only reach state outside a `State`. The panel, its Show
+  Logs button, the level select (a controlled `UnaSelect`) and the menu all
+  read and write the one controller, and `ProjectWindowController` listens to
+  it to resize the window.
 - Picking a log from the menu opens the panel too.
 - **The app items are rebuilt only when the runner's app list changes**, judged
   by a signature of ids and names: the log notifies on every line. Rebuilds are
@@ -481,9 +538,12 @@ from the app's tokens (`mutedForeground`, `primary`, `warning`, `destructive`,
 
 ### Open in … — handing the project to an external editor
 
-One `ShadButton.ghost` per external editor, reading **“Open in Cursor”** with a
-trailing `LucideIcons.arrowUpRight`, between the toolbar's project path and the
-restart buttons. `ui/open_in_editor_buttons.dart` draws them,
+At the right end of the panel's action row: **one featured ghost button,
+“Open in Cursor” with an `arrowUpRight`**, for the first available editor, and
+beside it — only when there are others — a `caretDown` icon button opening a
+`UnaDropdownMenu` of the rest. The first is the editor picked when the project was created (the list is
+in preference order), so a project set up for one editor shows one plain
+button. `ui/open_in_editor_buttons.dart` draws them,
 `session/external_editors.dart` decides which exist, and the widget imports only
 `ExternalEditorsView` — the same narrow-interface split as Hot/Full Restart.
 
@@ -545,13 +605,8 @@ restart buttons. `ui/open_in_editor_buttons.dart` draws them,
 - **The buttons are disabled, not hidden, until `PreviewPhase.ready`**
   (`ProjectReadyView.projectIsReady`). An editor opened mid-compile attaches to
   a server that cannot answer it, and a control that materialises minutes later
-  is one the user never learns is there. `ShadTooltip` needs the
-  `ShadGestureDetector` wrapper to open over the disabled button.
-- **The toolchain badge no longer shows a version.** It used to sit in this spot
-  permanently reading `managed 3.35.0` — a number the user cannot act on.
-  `_ToolchainWarningBadge` now draws nothing unless `missingRequired` is
-  non-empty. That half has to stay: a required tool we cannot supply never
-  reaches the first-run setup screen, so the badge is the only place it surfaces.
+  is one the user never learns is there. The tooltip ("Waiting for your
+  project to start") says why.
 
 ### Cursor goes through its CLI, because `open` cannot reach the Agents Window
 
@@ -603,7 +658,7 @@ directory. The fix is to spawn what Cursor's own `bin/cursor` script spawns:
 
 ## Publish to Cloud
 
-The toolbar's **Publish to Cloud** runs `serverpod cloud launch` in a dialog
+The panel's **Publish to Cloud** runs `serverpod cloud launch` in a dialog
 with a terminal the user types into, then swaps the terminal for a "Done"
 panel with the project's addresses — or keeps it under a red banner if the
 command failed. `lib/cloud/cloud_publish.dart` is the run,
@@ -638,7 +693,11 @@ the dialog and `ui/terminal/interactive_terminal_view.dart` the terminal.
   started (no server package, no Serverpod CLI, no PTY), why. Try again starts
   a fresh run on a **new** `Terminal`: xterm 4 does not implement `ESC c`, so
   the old one cannot be cleared.
-- **Cancel asks first**, then sends SIGINT to the foreground process group —
+- **Cancel asks first, and Stop closes the dialog** — no cancelled banner,
+  no Close or Try again: there is nothing left to show. The run winds down
+  behind it (a dialog reopened meanwhile shows "Stopping…", then a cancelled
+  banner with Close alone). The stop itself sends SIGINT to the foreground
+  process group —
   a signal, not a `0x03` byte, because raw mode turns Ctrl-C into a key — and
   ends the group after 3 s if it is still there. On Windows there are no
   signals, so it ends the Job Object at once. A run that was asked to stop is
@@ -1302,53 +1361,100 @@ install. Sparkle would also catch it, but later and less clearly.
 
 ## UI & design
 
-- **Component library:** `shad` (`ShadApp`, `ShadTheme`, `LucideIcons`). No Material-heavy custom widgets unless necessary. Replaced `shadcn_ui` — same `Shad*` API, higher fidelity to upstream shadcn/ui. Two defaults differ: `ShadTabs.expandTabs` now defaults to `false` (the Settings tabs pass `expandTabs: true`), and `ghost`/`outline` buttons take their foreground from `foreground` rather than `primary`, so they are no longer brand-blue — that change was kept.
-- `shad` deliberately does **not** re-export the extensions on `double`/`Duration`/`List`/`TextStyle` that `shadcn_ui` did, nor `boxy`/`flutter_svg`/`universal_image`. Depend on those directly if you ever need them.
-- **Theme** (`app_theme.dart`): Slate base, **Nova** style, **Medium** radius (`--radius` 10, so the component step is 8). Serverpod brand blue is the *accent*: `ShadSlateColorScheme.…().applyAccent(kBrandBlue)` derives `primary`, `primaryForeground`, `ring` and `selection` from the one constant, so there is nothing to keep in sync by hand.
-- **Fonts:** `.AppleSystemUIFont` (UI), `Menlo` (terminal via `kMacMonoFont`), **Inter Black for the headline roles** (`kHeadlineFont`). The text theme is otherwise stock — `ShadTextTheme(family:)` swaps only the family, so every weight, size and line height matches upstream shad.
-- **`h1Large`…`h4` are Inter Black (900) and nothing else is.** `assets/fonts/Inter-Black.ttf` is bundled — 400 KB, one weight, OFL — rather than reached for through shad's own `packages/shad/Inter`, so the display face cannot change under a package bump. Headlines are also the one place the weight correction below does *not* apply: Inter is the typeface shad's metrics were drawn for, and the static cut carries no `wght` axis to correct on anyway.
-- **A `ShadCard` `title:` resolves to `h3`, so it is now a Black headline.** That is right for a title and wrong for a label — the tools install banner passes an explicit `titleStyle: textTheme.large` for exactly this reason. Check any new card title before letting it default.
-- **Our font's weight axis moves about twice as fast as shad's**, and the whole type scale is corrected for it. Measured over the same string at 14px: Inter (shad's default) widens ~1.65px per 100 weight units, `.AppleSystemUIFont` ~3.17px — so an uncorrected `w500` lands where Inter's `w600` would. Both axes resolve correctly and neither synthesises bold; it is a typeface difference. `app_theme.dart` rebuilds every `ShadTextTheme` role with a `wght` variation at the corrected value, including the `w400` ones — a variation beats an inherited `fontWeight`, so a component that copies a role and bumps the weight (`ShadCheckbox` does this to its label) lands on the corrected weight instead of a too-heavy one.
-- **Never write `copyWith(fontWeight: …)` on UI-font text — it is silently ignored.** Every role already carries a variation and the variation wins, so a raw weight leaves the text at its role's weight. Use the `.medium` / `.semibold` getters from the `UiTextWeight` extension instead. Monospace is the exception: `Menlo` is not variable, so `fontWeight` is the right lever there and the variation is a no-op.
-- **`textTheme.small` is the *label* role, not body copy.** It is `w500` at `height: 1.0` (`font-medium leading-none`), so prose set in it reads bold and cramped the moment it wraps. Use it for single-line labels, list rows and badges. For anything that wraps use `textTheme.muted` (`w400`, `height: 1.43`), and for a dialog's lead paragraph use `ShadDialog`'s `description` slot, which resolves to `style.body` over `textTheme.muted`. The agent transcript is the one place that keeps `small` for prose, and only because it sets an explicit `height: 1.4`.
-- **Custom widgets read the theme; they do not carry colors.** Use `scheme.*` for color, `theme.radii.{sm,md,lg,full}` for corners and `theme.style.*` for geometry — a literal `Color(0x…)` or `BorderRadius.circular(n)` in a widget is the thing to fix, not to match. Failure states are `scheme.destructive`, never a private red.
-- **Success and warning have no shadcn token**, so they ride in the scheme's `custom` map and are read through the `AppColorScheme` extension as `scheme.success` / `scheme.warning`. One value per status, picked to be legible on that brightness's background, covers both the dot and its label.
+- **Component library: `package:una`** (0.1.3) — a fork of shad, the Flutter
+  port of shadcn/ui, with its own look, Liquid Glass on Apple platforms and
+  phone/desktop form factors. **Load the `una-overview` skill**
+  (`.claude/skills/una-overview`) before writing UI: it is the API reference.
+  The read-the-source fallback is `~/.pub-cache/hosted/pub.dev/una-0.1.3/lib`.
+  `shad` and `mesh_gradient` are gone from `pubspec.yaml`; nothing should
+  import them. (A stale `shad-overview` skill is still in `.claude/skills` —
+  it describes the old library.) No Material widgets.
+- **Icons are Phosphor**, `PhosphorIcon(PhosphorIconsRegular.x)` (or
+  `PhosphorIconsFill` / `PhosphorIconsBold`), re-exported by una. Not Lucide.
+- **The root is `UnaApp`** (`main.dart`) with `formFactor: kAppFormFactor` —
+  always `FormFactor.desktop`. The project window in phone view is narrower
+  than una's phone breakpoint, and must still get desktop controls.
+  `LiquidGlass.initialize()` runs in `main()` before the first frame (it loads
+  the shaders; elsewhere than Apple's platforms it does nothing).
+  `ThemeController` holds a `UnaThemeMode`. **Dark is the default**
+  (`ThemeController.defaultMode`) until the user picks Light, Dark or System
+  in the menu; a stored choice wins, System included.
+- **Theme** (`app_theme.dart`): una's `SlateColorScheme` with Serverpod brand
+  blue as the *accent* — `applyAccent(kBrandBlue)` derives `primary`, `ring`
+  and `selection` from the one constant. The light scheme overrides `tint`
+  with a deeper step of the same hue (`_kBrandInkLight`), because `kBrandBlue`
+  holds only ~3:1 on white, under the 4.5:1 `applyAccent` needs to move `tint`
+  itself. `primaryForeground` is white in both themes: `applyAccent` picks
+  the higher-contrast near-black on this blue, which read as muddy on every
+  primary button. Otherwise stock, apart from the dialogs below. **The two themes are
+  built once** (`_light`, `_dark`): themes compare by value, and a fresh one
+  per build would rebuild and cross-fade the whole app.
+- **Tests host widgets with `testApp(...)`** (`test/support/una_test_app.dart`)
+  — the app's themes and the desktop form factor, which a narrow test window
+  would otherwise turn into a phone's.
+- **Fonts:** the platform's own UI font — una sets no family, and bundles
+  only Phosphor's icon fonts; `kMonoFont` for terminal output and code —
+  Menlo on macOS, Cascadia Mono on Windows, the generic `monospace` on Linux.
+  The bundled Inter Black and `kHeadlineFont` are gone. `UiTextWeight`'s
+  `.medium` / `.semibold` are plain `copyWith(fontWeight:)` shorthands now:
+  there is no weight-axis correction in the theme, so a raw `fontWeight` works.
+- **`textTheme.small` is the *label* role, not body copy.** It is `w500` at
+  `height: 1.0`, so prose set in it reads bold and cramped the moment it
+  wraps. Use it for single-line labels, list rows and badges. For anything
+  that wraps use `textTheme.muted` (`w400`, 20px line), and for fine print
+  `textTheme.caption`. A dialog's lead paragraph goes in `UnaDialog`'s
+  `description` slot. The agent transcript is the one place that keeps
+  `small` for prose, and only because it sets an explicit `height: 1.4`.
+- **Custom widgets read the theme; they do not carry colors.** Use `scheme.*`
+  for color, `theme.radii.*` for corners, `theme.layoutTheme.gap(GapSize.…)`
+  for spacing and `theme.style.*` for shadows — a literal `Color(0x…)` or
+  `BorderRadius.circular(n)` in a widget is the thing to fix, not to match.
+  Failure states are `scheme.destructive`, never a private red. The exceptions
+  are platform chrome (the macOS traffic lights in `window_buttons.dart` use
+  AppKit's colours), the device frame, and the brand's own backdrops — the
+  preview's loading screen and the start page's picture, with the white and
+  the light red drawn on them — which are the same in light and dark.
+- **Success and warning are una tokens** (`scheme.success`, `scheme.warning`).
+- **Success and warning badges go through `appSuccessBadge` / `appWarningBadge`** (`app_theme.dart`), which wash the status colour at 10% (light) / 20% (dark) the way una tints `destructive`. Warning, not destructive, is right for "not installed yet": nothing is broken and there is a button on the same screen that fixes it.
+- **Prefer an una component over a hand-built one**, and `UnaRow` /
+  `UnaColumn` with a `gap: GapSize.…` (theme steps, not pixels) over
+  `SizedBox` spacers. Lists of rows are `UnaListSection` + `UnaListTile`;
+  dividers are `UnaDivider`; segmented choices are `UnaSegmentedControl`.
+- **A button with a null `onPressed` is disabled** — dimmed, out of the focus
+  order — so there is no `enabled: false` to remember. `loading: true` swaps
+  its leading icon for a spinner.
+- **`UnaTooltip` opens over a disabled button** — it owns its `MouseRegion`.
+  Wrap the button directly (`PanelActionButton`, `OpenInEditorButtons`).
+- **Dialogs are opaque and blur nothing.** The theme gives both dialog
+  themes `liquidGlass: LiquidGlassMode.never`, an opaque `popover`
+  background and `barrierBlurSigma: 0` (`app_theme.dart`): glass over a busy
+  preview read poorly. The barrier only dims, and so does the floating
+  window's `ShapedDialogScrim`, which reads the same setting. The themes are
+  globals built once, so a change here needs a hot restart, not a reload.
+- **Dialogs are `UnaDialog.alert` and open through `showAppDialog`**
+  (`widgets/app_dialog.dart`) — see Widgetbook for why not `showUnaDialog`,
+  and *The project window* for what it does to the barrier. The alert variant
+  has no close button unless given one; a dialog's width is set through its
+  `style: UnaDialogTheme(constraints: …)`, not a fixed-width child — the
+  dialog sizes itself to its widest content, so a narrower child just leaves
+  the inputs floating short of the edge.
 - **The app icon is `AppIcon.appiconset` on macOS and `windows/runner/resources/app_icon.ico` on Windows** — separate artwork, each from the design's icon set, so neither is generated from the other. `ASSETCATALOG_COMPILER_APPICON_NAME` must name `AppIcon`: an Icon Composer `AppStudio.icon` used to be the one built, which left the asset catalog's PNGs unused, so replacing them changed nothing. macOS 27 draws the flat icon as is, with no grey frame (checked through `NSWorkspace.icon(forFile:)`). After changing the icon, a dev build keeps showing the old one even through `flutter clean` and a Dock restart: macOS caches it per bundle path and a rebuild does not invalidate that. `touch` the built `.app`, then `lsregister -f` it, and relaunch.
   - **The Windows `.ico` runs nearly edge to edge, unlike the macOS one.** The design set's own `app_icon.ico` is drawn on Apple's grid: an 800 px plate in a 1024 px canvas with a drop shadow, so on the taskbar it looked a fifth smaller than every other app. It also had no 30, 36, 60, 72 or 80 px frames, so at 125% and 150% scale Windows shrank a larger frame to fit. Build it from the set's `source/windows.svg` instead: drop `filter="url(#wsx)"` (the outer shadow) and crop the viewBox to the plate (`112 112 800 800`). Then render each frame with `rsvg-convert` at the frame size minus a margin of 1/32 of the frame (1 px through 40, 8 px at 256), and centre it on a transparent canvas. Use 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128 and 256 px, stored as PNG entries. `rsvg-convert` reproduces the set's 256 px frame almost exactly.
   - **The runner sets the window icons per DPI** (`Win32Window::UpdateIcons`). `LoadIcon` returns only the 32 px frame at the system DPI, so the title bar and Alt+Tab icons were rescaled from it. The runner now sends `WM_SETICON` with the frame for 16 and 32 px at the window's DPI, and again on `WM_DPICHANGED`. The Start menu shortcut and the pinned taskbar icon come from the exe's resource, which the shell reads at the size it needs.
-- **Layout constants** (`app_theme.dart`): `kPaneHeaderHeight` (36), `kDividerWidth` (1), `paneBorderSide()`, `kSplitHandleWidth` (6).
-- **Pane chrome:** headers use `scheme.muted`; content uses `scheme.background`. Use `paneBorderSide()` for all 1px dividers.
-- **Segmented controls:** `IconSegmentedControl` / `TextSegmentedControl` share `widgets/segmented_control_theme.dart`, which resolves color and geometry from the theme's **tab** tokens — the strip/segment treatment `ShadTabs` uses — so both follow the style preset like a built-in. Hover moves the *foreground*, not the fill, so no blend has to be invented. `onMutedSurface: true` on muted pane headers swaps track and selection.
-- **Header breathing room is set by `kPaneHeaderHeight`, not by the controls.** All three (icon group, text group, standalone button) come out 30px from the preset's tab tokens, and the bar is 40 so they clear it by 5 top and bottom. Tightening the strip inset instead buys that gap out of the space between the strip edge and the segment pills, which is what makes the labels look cramped — that was tried and reverted. Retune the bar.
-- **Component themes are near-stock.** `app_theme.dart` keeps two: the 700 ms tooltip wait, and a `cardTheme` that drops the radius from nova's `xl` (14) to `lg` (10) — the step buttons and select triggers use, so a card no longer looks rounder than the dropdown beside it — and halves the 16px padding, because our cards stack as list rows rather than standing alone. The tooltip delay is there because the default flashes tooltips while the pointer crosses a toolbar. Two overrides that used to live here are gone on purpose: the dark `border`/`input` pair (slate dark had `border == muted` in `shadcn_ui`, but `shad` sets a translucent white and dividers show fine) and the solid `destructive` button fill — `destructive` is upstream's soft `bg-destructive/10` tint everywhere now, including the Uninstall confirm.
-- **Prefer a shad component over a hand-built one.** Panels drawn as a `DecoratedBox` with tinted `scheme.muted`/`scheme.border` are the pattern to replace: `ShadCard` already carries the right fill, hairline border, radius and padding. Likewise `ShadSeparator` over a `Divider`, and `ShadRow`/`ShadColumn`/`ShadGap` — whose `spacing` is in 4px theme steps, not pixels — over `SizedBox` spacers. Both Settings panes are converted; there is no tinted `DecoratedBox` left in the dialog. The install banner is a `ShadCard` on `scheme.muted`.
-- **One table, `widgets/settings_table.dart`, for the setup dialog, Settings → Tools and Settings → Providers.** They ask the same question of different subjects — what is this, and where does it stand — and drawing it three times is what let the setup dialog offer a plain download where the Tools tab said "Update needed". `versionBadge` lives beside it so the `1.15.13 → 1.18.4` form is written once. `SettingsTable` renders nothing when handed no rows — `ShadTable.list` asserts on an empty child list, and an empty inventory is reachable, since `ToolchainController.create` falls back to one when the probe throws rather than refusing to launch.
+- **`kDividerWidth` / `paneBorderSide()`** (`app_theme.dart`) for 1px pane
+  dividers.
+- **One table, `widgets/settings_table.dart`, for the setup dialog, Settings → Tools and Settings → Providers.** They ask the same question of different subjects — what is this, and where does it stand — and drawing it three times is what let the setup dialog offer a plain download where the Tools tab said "Update needed". `versionBadge` lives beside it so the `1.15.13 → 1.18.4` form is written once. It is a `UnaListSection` of `UnaListTile`s. `SettingsTable` renders nothing when handed no rows rather than a bare section: an empty inventory is reachable, since `ToolchainController.create` falls back to one when the probe throws rather than refusing to launch.
 - The Tools tab deliberately has no per-row buttons, install path or version-range line. Those were answering questions nobody asked; installing is the dialog footer's job, and removing everything is the App Studio menu's.
 - **Putting the tools on the user's `PATH` is not a choice, and there is no checkbox for it.** It is what lets an external editor or AI agent find the toolchain, so it is part of installing: the installer writes the official line for each tool it installs, unless the user's login shell already has that directory. The Tools tab says nothing about it in the ordinary case; for a shell App Studio cannot edit (fish, nu) it shows the lines to add by hand in a `CommandBlock`.
 - **The Tools tab has no Update All.** A copy App Studio installed that falls out of range becomes `ToolAction.update` and appears in the footer's Install button like anything else missing; a copy the user installed gets a banner with the command to run.
 - **Settings → Providers lists only providers that hold a key**, each with a green Connected badge and a trash button, and an Add Provider button that opens `add_provider_dialog.dart` (provider dropdown, key field, Connect/Cancel, no close X, narrower than Settings). It used to render a card with a key field for all seventeen curated providers, which buried the two that were actually configured. The dropdown filters out anything already connected: the fix for a bad key is remove-then-add, not a second add.
 - **The Add Provider dialog does the save itself** and stays open on failure with the key still in the field, because losing a pasted key to a dialog that closed is the worst possible response to an error. Be careful what it claims: `saveApiKey` writes to the auth store and treats that as the source of truth — it swallows a failed `PUT /auth/{id}` and restarts serve — so **a wrong-but-well-formed key does not fail here**. What the pane's `_connect` can report is an exception from the write, and the provider not appearing in `connectedProviders` afterwards, which is "that did not take effect" rather than "your key is wrong". Do not word it as validation.
-- Its width comes from `ShadDialog.constraints`, not a fixed-width child: the dialog sizes itself to its widest content, so a narrower child just leaves the inputs floating short of the edge.
-- **Every dialog's `child` goes through `DialogBody`** (`widgets/dialog_body.dart`)
-  — `const DialogBody()` alone for a dialog that is only a title and a
-  description. shad puts one `gap` between every part of a dialog, and nova sets
-  it to 4, which leaves the buttons sitting on the text; `DialogBody` makes the
-  space above the buttons `kDialogActionsSpacing` (16, shadcn's `gap-4`) with
-  content or without. Do not pad the buttons or the end of the content by hand
-  — that is what it replaced, one different amount per dialog.
-  `test/widgets/dialog_body_test.dart` measures the spacing and fails on a file
-  with more dialogs than `DialogBody`s.
-- **`ErrorBanner` text is selectable, and a banner with a log has a copy button.** It is a `SelectionArea`, like the server log, so ⌘C/⌘A work and every other key reaches the form. Copy takes the message plus the *full* output (`fullLog`) in a ``` fence — unfenced, GitHub turns every `#12` stack frame into a link to issue 12. Pass `log` as the part worth showing and `fullLog` as all of it.
-- **`ShadBadge.secondary` is invisible on a `muted` card** — slate defines `secondary` and `muted` as the same colour, in both brightnesses. Use `.outline` on a muted surface, and check any `secondary`-on-`muted` pairing before assuming it reads.
-- **`onPressed: null` does not grey out a `ShadButton` — pass `enabled: false` too.** The dimming is an `Opacity(.5)` driven by `ShadState.disabled`, which shad sets from the `enabled` property alone; that defaults to `true` no matter what `onPressed` is. A null handler on its own gets you a button that is inert but looks live, which reads as a broken click rather than an unavailable action. Settings → Tools passes both. The toolbar's `_IconAction` derives it as `enabled: onPressed != null`, so Start and Stop dim like everything else.
-- **A `ShadTooltip` never opens on a disabled `ShadButton`** — which is exactly when its text is worth reading. `ShadTooltip` owns no `MouseRegion`: it injects `onHoverChange` into the theme's hover strategies and relies on the *child* to report hover, and a disabled button puts its content behind an `AbsorbPointer`, so nothing ever reports. Wrap the button in a bare `ShadGestureDetector` — that sits outside the absorber and reports hover regardless. `HotRestartButton` does this, because "start the server first" is the whole point of the tooltip there.
-- **Success and warning badges go through `appSuccessBadge` / `appWarningBadge`** (`app_theme.dart`), which wash the status colour at 10% (light) / 20% (dark) the way shad tints `destructive`. Warning, not destructive, is right for "not installed yet": nothing is broken and there is a button on the same screen that fixes it.
-- **Split resize:** panes meet with no gap. Draw a full-height 1px `ColoredBox` in a `Stack` on the split line; overlay a transparent drag handle (`kSplitHandleWidth`). Do not use a separate wide column or `DecoratedBox` border behind opaque pane content — it won't show.
+- **`ErrorBanner` text is selectable, and a banner with a log has a copy button.** It is a `UnaSelectionArea`, like the server log, so ⌘C/⌘A work and every other key reaches the form. Copy takes the message plus the *full* output (`fullLog`) in a ``` fence — unfenced, GitHub turns every `#12` stack frame into a link to issue 12. Pass `log` as the part worth showing and `fullLog` as all of it.
 
 ## Preview panel
 
 - **Shell theme ≠ preview theme.** Preview light/dark toggles a JS shim (`preview_theme.dart`) that fakes `prefers-color-scheme` inside CEF.
-- **View modes:** `PreviewViewMode` — portrait phone (default), landscape phone, desktop. Defined in `preview_device.dart`.
+- **Devices:** `PreviewView` = `PreviewDevice` (phone, tablet, desktop) × `PreviewOrientation` (ignored on the desktop), in `preview_device.dart`. A phone is 390×844 (`kPhoneSpec`), a tablet an 11" iPad at 820×1180 (`kTabletSpec`); each `DeviceSpec` adds a bezel and the side buttons' overhang to make the frame. **The page is always the device's viewport in CSS pixels**: a tablet scaled down to fit the screen is scaled as a picture (`DeviceViewport`, a `FittedBox`), so the app inside lays out as on the real device. `DeviceChassisPainter` draws the body; only the buttons turn with the device. The view lives in `PreviewModeController`, with the previewed app's brightness; **every project opens on a portrait phone** (`projectOpened`).
 - **Reload: there is no reload button, and no second path.** Every reload goes through `previewReloadToken` → `PreviewPaneState.reload()`, so it is always the hard one — a plain navigation re-serves the cached `main.dart.js`, so a rebuilt app looks unchanged. Two things bump the token: `ServerpodProcessController.requestPreviewReload()` and a successful Hot Restart (which goes through it). The runner's own hot reload on save never does — a hard reload would throw away the state it kept. The first load needs no reload: the runner publishes the URL before the app's `main()` has run, and loading it is what connects DWDS. Re-apply the theme shim afterwards: it is injected at load start with the brightness captured when the webview was created.
 - **A hard reload has to take three separate caches, and missing any one of them shows the previous build.** `reload()` runs `previewCachePurgeScript` (`preview/preview_cache_purge.dart`) first, because a **service worker and its Cache Storage entries are page state**: they outlive the navigation entirely and then answer the *new* document's requests out of the build that registered them, which no amount of cache-bypassing on our side can reach. Flutter web in debug registers no service worker, but the previewed app is the user's and may. The purge is asynchronous and `executeJavaScript` cannot await it, so `_purgePageCaches` polls `window.__appStudioCachesPurged` — bounded at 1s, then reloads regardless, since not reloading is the worse failure. `reloadIgnoreCache()` then covers the other two: the fork's `WebviewHandler::reloadIgnoreCache` issues DevTools `Network.clearBrowserCache` before `CefBrowser::ReloadIgnoreCache()`, because the latter only bypasses the cache for the requests *this* navigation makes — the stored entries survive it, so the next plain navigation (DWDS triggers one of its own) serves the old bytes again. CEF exposes no cache-clear API; the DevTools protocol is the route, and commands on one session run in order.
 - **Switching projects clears the profile.** The CEF request context (HTTP
@@ -1386,7 +1492,7 @@ install. Sparkle would also catch it, but later and less clearly.
   came this way. A second `main()` and a reload mid-load were both tested in
   Chrome, and neither blanks the app.
 - **The browser is created at the size and scale it is shown at.** This was
-  the blank preview under a toolbar reading "Running", cured by Hot Restart.
+  the blank preview under a status reading "Running", cured by Hot Restart.
   A CEF browser starts at 1x1 and scale 1 and used to be sized by the first
   `setSize` once its surface was mounted. Two things made that fail:
   - **`WasResized()` does not deliver a scale change to a page that is
@@ -1403,8 +1509,8 @@ install. Sparkle would also catch it, but later and less clearly.
   The fix is in both halves. `WebViewController.initialize` takes
   `initialSize` and `devicePixelRatio` and the fork creates the browser with
   them (`createBrowser`; `GetViewRect`/`GetScreenInfo` answer from them while
-  `CreateBrowserSync` is still running). `PreviewPane` passes the phone
-  viewport, or on desktop the room under its header
+  `CreateBrowserSync` is still running). `PreviewPane` passes the device's
+  viewport, or on desktop the room the pane has
   (`previewInitialSurfaceSize`). And `changeSize` calls
   `NotifyScreenInfoChanged()` before `WasResized()` whenever the scale moves,
   so a later change — the window dragged to a display with another scale —
@@ -1424,7 +1530,22 @@ install. Sparkle would also catch it, but later and less clearly.
   the runner next notified. Not after a failed init, which would retry at once
   forever.
 - **The runner is not racing us.** The runner's `hotRestart` awaits the full compile, the server reboot, the Flutter apps' hot restart and its own browser refresh before it answers — so by the time `ServerpodProcessController` bumps the token, the web server is already serving the new output. If the preview still shows old code, it is a cache and not timing.
-- The header's reload button is **gone on purpose.** Hot Restart now force-reloads the preview itself, so the button's only remaining job was papering over a reload that had not happened — and the honest fix for that is the token, not a second control that does the same thing by hand.
+- The preview's old reload button is **gone on purpose.** Hot Restart now force-reloads the preview itself, so the button's only remaining job was papering over a reload that had not happened — and the honest fix for that is the token, not a second control that does the same thing by hand.
+- **The loading screen is white on the brand's blue** (`PreviewStatusOverlay`
+  over `PreviewLoadingBackdrop`), in the colours of the start page's picture
+  (sampled from `assets/start-background.webp`): night at the top into a cyan
+  floor, violet at the edges. While the app is on its way the floor's glow
+  swells and sinks and four radial washes drift; it holds still once the app
+  has stopped or failed, or under reduced motion. One `CustomPainter`, no
+  shader. Its colours are fixed, not the theme's — the same in light and
+  dark.
+  - **Every motion is a whole number of turns per `period`**, or the loop has
+    a seam. The first version mixed in half turns and each wash jumped back
+    to its start every cycle; `preview_loading_backdrop_test.dart` compares
+    the last frame of a cycle with the first.
+- **Spinners App Studio draws itself are `primary`** (the stack's busy light,
+  setup's wait); a button's spinner follows the button's own ink, so the
+  theme's spinner colour is left alone.
 - **Backdrop:** CEF composites with alpha, so an opaque `ColoredBox` (`previewBackdropColor`) sits under the surface, following the *previewed* app's brightness, not the shell's.
 - **CEF sizing:** `PreviewSurfaceSync` + `burstSyncPreviewSurface` keep the webview sized on panel/mode changes — they follow the size, they do not set the first one (see above). Defer layout reads to post-frame callbacks; avoid `MediaQuery` in `initState`.
 - **webview_cef:** path dependency `packages/webview_cef` (fork of 0.5.1). Includes CEF resize surface sync and skips embedding `Helper (Alerts)`. CEF itself is fetched by `pod install` into `macos/third/cef/` (gitignored).
@@ -1511,112 +1632,152 @@ says how to call it with `curl`.
   observer that sees every method's result, so it waits for its own message
   id and releases its registration on a later task.
 - **The pane offers the capture through `previewCaptureSlot`**, a global like
-  `appAnalytics`, rather than a parameter threaded through both layouts that
-  build it.
+  `appAnalytics`, rather than a parameter threaded through the shell and the
+  window layout that build it.
 - **New projects ignore `.appstudio/preview.json` and `.appstudio/screenshots/`**
   (`ProjectCreator.ignoreLocalAppStudioFiles`) — not the whole directory:
   `settings.json` is meant to be committed.
 
-### Minimized preview — the compact window
+### The project window
 
-The header's minimize button (a `SegmentedIconButton` beside the view/theme
-controls) strips the shell down to the preview. **Minimized means two different
-things by view mode**, and `PreviewModeController.compactWindow` is the one
-place that policy lives: in a phone mode the window itself becomes the phone
-frame — borderless, transparent, moved by dragging the frame's edges and
-resized aspect-locked from its corners, with a floating control bar (server
-status, view mode,
-app theme, expand) below the frame; in desktop mode the toolbar *and* the
-server-log panel are hidden and the window is untouched — minimized is
-preview-only in every view mode, and the user's own log toggle is preserved for
-the way back. The preview header stays in desktop-minimized, so the same
-button — now an expand icon — is the way back.
+The window follows what is on screen. `ProjectWindowController`
+(`preview/project_window_controller.dart`) is the one place that policy lives;
+`computeProjectWindowGeometry` (`preview/project_window_geometry.dart`) is the
+pure layout it applies; `ProjectWindowLayout` (`ui/panel/project_window_layout.dart`)
+draws it. Three shapes:
 
-- **View mode, preview brightness and minimized are lifted out of
-  `PreviewPaneState`** into `PreviewModeController`
-  (`preview/preview_mode_controller.dart`), created in `main.dart`. Minimizing
-  reshapes things that live *above* the pane: `StudioShell` drops its toolbar,
-  `ShadApp` drops its opaque background, and the native window goes borderless.
-  The pane listens and reacts exactly as its old local setters did (surface
-  sync on view-mode change, theme shim on brightness change).
-- **Transparency has three layers, and all three must clear.** The native
-  window (`isOpaque = false`, clear background), the Flutter surface
-  (`FlutterViewController.backgroundColor = .clear` — the recipe is documented
-  in FlutterViewController.h), and `ShadApp`, which paints an opaque
-  `ColoredBox` behind every route — its `backgroundColor:` is set to
-  transparent while `compactWindow`, from the same `main.dart` listener. The
-  CEF surface stays backed by the preview backdrop inside the frame, so the
-  page itself never goes see-through.
-- **The compact window keeps the *frame's* aspect, not the window's.** The
-  chrome — `kCompactFrameMargin` around the frame (room for its drop shadow,
-  which would otherwise clip at the window edge — and the shadow scales with
-  the frame, so the margin carries slack beyond the ~33px resting extent) plus
-  the gap and control bar — is fixed-size, so the contract is `height =
-  chromeHeight + (width − chromeWidth) · aspectH/aspectW`.
-  `CompactWindowGeometry` carries it over the `dev.serverpod.appstudio/window`
-  channel; `MainFlutterWindow.swift` stores it and applies it on corner resizes
-  and orientation flips. **A flip carries the frame's *scale* over, never the
-  window height** — carrying the height turned a tall portrait window into a
-  landscape one wider than the screen, with its resize corners off it. Every
-  geometry application clamps the scale so the whole window fits the visible
-  screen.
-- **Move and resize are tracked natively, not with Dart deltas** — Dart
-  gestures would measure against a window that is moving under them. Both run
-  a local `NSEvent` monitor that swallows the drag events until mouse-up.
-  **Not `performDrag(with:)`** — that hands the move to the window server,
-  which enforces the stop-at-the-menu-bar rule itself and never consults
-  `constrainFrameRect`, so the transparent top margin kept the bezel from ever
-  reaching the top of the screen; the monitor's `setFrameOrigin` is
-  unconstrained and the only clamp is ours (bezel to the visible top of the
-  display under the mouse, margin past it). Corner names cross the channel in
-  UI (top-left origin) terms; the Swift side flips them for screen
-  coordinates. **The new width is start width + mouse travel, never
-  mouse-to-anchor distance** — the grab lands tens of points inside the corner
-  handle, and anchor-distance sizing snapped the window smaller by exactly
-  that inset on the first drag event.
-- **The corners' diagonal resize cursor is AppKit's, not Flutter's.** The
-  macOS engine maps no diagonal `SystemMouseCursors` (they fall back to the
-  arrow), so corner hover asks the native side for
-  `NSCursor.frameResize(position:directions:)` (macOS 15+; crosshair before).
-  The call is deferred a microtask so it lands *after* the framework's own
-  `activateSystemCursor` for that pointer update, which would otherwise paint
-  the arrow over it — and nothing resets it: the framework's next cursor
-  change is the reset.
-- **Entering compact saves the window state (`CompactSavedState`) and exiting
-  restores it** — frame, style mask, min size, opacity, shadow, both background
-  colors. `canBecomeKey`/`canBecomeMain` are overridden to `true` on
-  `MainFlutterWindow`: a borderless window otherwise refuses key status and the
-  preview would stop taking keyboard input. The window's own shadow is off in
-  compact — the frame paints its own, and AppKit would hug a second one around
-  whatever pixels happen to be opaque.
-- **The pane keeps its `GlobalKey` across the re-parent**, so the CEF webview
-  survives the layout swap instead of reloading. The compact tree builds
-  *nothing but* the pane — anything else in the shell would paint onto the
-  transparent window.
-- **A compact window never outlives its preview**: `main.dart`'s
-  `_onSessionChanged` calls `previewMode.expand()` (a no-op when not minimized)
-  before the project notices, so closing or switching projects always comes
-  back to the full window. Native calls are fire-and-forget with a logged
-  catch — a window that failed to go transparent is cosmetic, not fatal.
-- **Any route pushed over the compact window expands it first**
-  (`CompactDialogYield`, a `NavigatorObserver` on `ShadApp`). Dialogs are
-  sized for the full shell — they overflow the phone-sized window, some
-  breaking its layout — and their blurred barrier has nothing to blur on a
-  transparent window. The menu bar stays fully live in compact mode, so this
-  cannot be prevented at the sources; the navigator is the one funnel. The
-  expand is deferred a microtask (observers run inside the navigator's
-  mutation) and still lands before the route's first frame. Deliberately
-  one-way: re-minimizing on close collides with everything else that pops
-  routes (project switches clear the stack), and one click re-minimizes.
-- **`constrainFrameRect` is overridden while compact** to allow exactly the
-  transparent margin past the visible top. AppKit stops a dragged window's top
-  at the menu bar, and the compact window's top `kCompactFrameMargin` is
-  shadow room — without the override the visible bezel stopped that far short
-  of the top of the screen.
-- `test/preview/preview_mode_controller_test.dart` pins the mode transitions
-  against `FakeCompactWindow` (`test/support/fake_compact_window.dart`),
-  including the two subtle ones: compact → desktop restores the window but
-  stays minimized, and desktop-minimized → phone re-enters compact.
+- **No project — a small plain window**, `kStartWindowSize` 720×480 (min
+  `kStartWindowMinSize` 640×440, `frameKey: 'start'`), titled "Serverpod App Studio" (`kStartWindowTitle`),
+  for the start page, first-run setup, the requirements question, New Project
+  and uninstall.
+- **A phone or a tablet — floating.** A borderless, see-through window holding
+  two shapes on the desktop: the side panel (rounded, hairline, drop shadow —
+  `FloatingSurface`) and the device frame beside it, the panel the device's
+  height. `kFloatingMargin` of transparent room around them is for their
+  shadows, sized to hold them whole: 48 at the sides, 32 above and 64 below,
+  since una's floating shadow drops 16 and blurs 40 (dark theme: reaching ~60
+  under the panel). At an even 36 the bottom was cut off. `kFloatingGap` (16)
+  between. The window is exactly its contents'
+  size: not resizable, zoom greyed.
+- **Desktop — docked.** An ordinary window with its native title bar, which
+  carries the project's name (`setTitle`); the panel is docked down its left
+  (`kDockedPanelWidth`, which is `kPanelLogWidth` 360, so the log fits in it)
+  and the preview takes the rest. Resizable, first at `kDesktopWindowSize`
+  1280×820, minimum the panel plus `kDesktopPreviewMinSize` 480×600: 840
+  wide. Its frame is remembered under
+  `frameKey: 'desktop'` for the run, so switching to a phone and back puts it
+  where the user left it.
+
+Sizes, and why:
+
+- **A device is drawn at its real size and scaled down only when the screen
+  cannot hold it** — with the panel beside it. Floating, the panel is
+  `kFloatingPanelExtent` (360, the log's width) wide.
+- **The panel lines up with the device's body, not its frame.** A
+  `DeviceSpec` frame reaches past the body by `overhang` on every side (the
+  side buttons), so the panel is inset by it top and bottom — or left and
+  right under a landscape phone — and the gap is measured to the body.
+  `margin` is where the frame starts. The phone (390×844) is
+  always 1:1 on a 1080p screen; the 11" tablet (820×1180) is always scaled.
+  The screen is the window's visible screen (`visibleScreenSize`, asked again
+  on open and on every device change), else `kAssumedScreen` 1920×1000.
+- **Opening the logs changes no size** — of a full panel. They replace the
+  panel's body, and every full panel is at least `kPanelLogWidth` (360) wide,
+  the log's minimum. A change of device or orientation keeps the window's
+  middle.
+- **A minimized panel is `kSlimPanelExtent` (56) across.** Floating, it is a
+  pill (`FloatingSurface.pill`, and the dialog scrim follows it) that stops
+  `kSlimPanelInset` (16) short of each end of the device's body — beside it,
+  or under a landscape phone. Docked beside the desktop it is a full-height
+  strip, and the preview widens by the difference. Minimizing or bringing it back
+  keeps the device still: the window is anchored at its top right when the
+  panel is on the left, at its top left when it is below (`windowLayoutFrom`).
+  It is never minimized with the logs open.
+- **A landscape phone has the panel below it** (`PanelPlacement.below`,
+  `kFloatingPanelBelowHeight` 300 — fitted to its taller half with even room
+  above and below, which `side_panel_test.dart` checks), the
+  device's width, its body split in two halves — status left, the rest
+  right.
+- **Every project opens on a portrait phone, logs closed**
+  (`PreviewModeController.projectOpened`, `LogViewController.projectOpened`),
+  whatever the last one used.
+
+Floating, the app draws what the title bar would:
+
+- **The window is moved from the panel's title row or the device's top
+  bezel** — both call `startDrag` on a pan start. **macOS tracks the move with
+  a local `NSEvent` monitor**, not `performDrag(with:)`: that hands the move to
+  the window server, which enforces the stop-at-the-menu-bar rule itself and
+  never consults `constrainFrameRect`, so the transparent top margin kept the
+  shapes from ever reaching the top of the screen. The monitor's
+  `setFrameOrigin` is unconstrained and the only clamp is ours: the shapes may
+  touch the visible top of the display under the mouse, the margin alone goes
+  past it. It swallows the drag events until mouse-up. **Windows** posts
+  `WM_NCLBUTTONDOWN`/`HTCAPTION` and lets the system run the move.
+- **`constrainFrameRect` is overridden while floating** to allow exactly the
+  margin past the visible top — AppKit otherwise stops a window's top at the
+  menu bar, and the visible panel stopped that far short of it.
+- **The window's buttons are drawn by the panel** (`window_buttons.dart`):
+  macOS's traffic lights at the start of the title row (close, minimize, zoom
+  greyed — painted at AppKit's 14 pt with its colours, a rim, a faint
+  gradient, glyphs on hover and a darker disc while held). A light claims the
+  pan itself, so a click that wobbles a pixel never starts a window move —
+  whose native tracking would swallow the mouse-up and lose the click, minimize and close at its end
+  elsewhere. Close is the same close the platform sends, so it reaches the
+  exit teardown.
+- **`canBecomeKey` / `canBecomeMain` are overridden to `true`** on
+  `MainFlutterWindow`: a borderless window otherwise refuses key status and
+  the preview would stop taking keyboard input.
+- **Transparency has three layers on macOS, and all three must clear.** The
+  native window (`isOpaque = false`, clear background, no window shadow — the
+  shapes paint their own, and AppKit would hug one around whatever pixels are
+  opaque), the Flutter surface (`FlutterViewController.backgroundColor =
+  .clear`, the recipe in FlutterViewController.h), and `UnaApp`, which paints
+  an opaque background behind every route — `main.dart` passes it a clear
+  `backgroundColor` while `window.transparent`. On Windows the window becomes a
+  `WS_POPUP` with DWM blur-behind over an empty region (which switches on
+  per-pixel alpha), non-client rendering off and square corners. The CEF
+  surface stays backed by `previewBackdropColor`, so the page never goes
+  see-through.
+- **Linux cannot float** (`AppWindowChannel.supportsFloating` is false):
+  the same layout is drawn on the app's background inside an ordinary,
+  fixed-size window with `kOpaqueMargin` (16) around it, and scaled down
+  (`FittedBox`) if a tiling window manager makes the window smaller than
+  asked. It has its own title bar, so nothing is dragged from the panel.
+- **Windows hides its menu strip while floating** (`stripHidden`): the
+  floating window is the panel and the device alone; the menus stay on their
+  shortcuts.
+
+Dialogs, and the rest:
+
+- **A dialog opens inside the window, spanning the panel and the device.**
+  On a see-through window the route's
+  own barrier would tint the transparent gaps — a grey sheet over the desktop
+  — so `showAppDialog` keeps it clear while `DialogScrim.shaped`, and
+  `ShapedDialogScrim` blurs and dims the panel and the device, each in its own
+  outline, while `DialogScrim.openDialogs` is non-zero. The dialog's own shadow
+  is not clipped and falls across the gaps as it would over any window.
+- **The preview pane is keyed by a `GlobalKey` in `StudioShell`**, so the
+  CEF webview survives every change of layout instead of reloading.
+- **`AppWindowPlatform` is the native seam**, `AppWindowChannel` its
+  implementation on `dev.serverpod.appstudio/window`: `applyLayout` (a
+  `WindowLayout` — normal or floating, size, min size, resizable, `frameKey`,
+  anchor, margin), `visibleScreenSize`, `startDrag`, `windowButton`,
+  `setTitle`. Native sides: `macos/Runner/MainFlutterWindow.swift`,
+  `windows/runner/app_window.{h,cpp}`, `linux/runner/app_window.{h,cc}`. The
+  native floors until Dart lays the window out are 640×440 content (macOS
+  `contentMinSize`, Windows' fallback minimum) and on Linux an initial
+  720×480, min 640×440 (`my_application.cc`). Keep them in step with
+  `kStartWindowMinSize`.
+- **Native window calls are fire-and-forget** with a logged catch — a window
+  that failed to go see-through is cosmetic, not fatal.
+- **A changed minimum keeps the user's size.** Opening the logs beside a
+  desktop preview raises the minimum; macOS and Windows keep the window's
+  size and grow only to that minimum.
+- `test/preview/project_window_geometry_test.dart` pins the layout,
+  `project_window_controller_test.dart` the policy against `FakeAppWindow`
+  (`test/support/fake_app_window.dart`), and `test/ui/panel/side_panel_test.dart`
+  the panel.
 
 ## Analytics (PostHog)
 
@@ -1730,13 +1891,11 @@ class.
   `~/.local/share/opencode/auth.json` (API keys the OpenCode CLI uses
   independently of App Studio).
 - **Both uninstall screens ride on `LandingScaffold`**, like the start page and
-  first-run setup: with no project, no toolchain and no session left, the
-  branded gradient is the one surface here that does not depend on something
-  that was just deleted. That means the fixed dark landing theme, so **every
-  colour on them is set explicitly** — a text role with no colour of its own
-  falls through to the `DefaultTextStyle` `ShadApp` installed from the *app*
-  theme, and lands as black text on the gradient in light mode.
-  `test/uninstall/uninstalled_screen_test.dart` pins that in both brightnesses.
+  first-run setup: the plain pre-project window in the app's own theme, which
+  is all that is left with no project, no toolchain and no session.
+  `test/uninstall/uninstalled_screen_test.dart` checks they take their colours
+  from the theme in both brightnesses — they used to sit on a fixed dark
+  backdrop with every colour set by hand.
 - The final screen is a dead end by design. The session is stopped, the
   toolchain is gone and preferences are cleared, so any control would either
   fail or silently recreate what was just removed.
@@ -1760,72 +1919,89 @@ make widgetbook    # every screen and dialog, in every state, light and dark
   carry it. It replaced Flutter's widget previews, which only ran on the web:
   anything that reached `dart:io` could not be shown, which is why they
   covered first-run setup and nothing else.
-- **Every use case is hosted in the app's own `ShadApp`** (`widgetbook/host.dart`,
-  `UseCaseHost`), keyed by the Widgetbook URL — use case *and* theme — so each
-  view starts fresh. The theme switch is Widgetbook's Theme addon; there are no
-  knobs, because every state worth reviewing is its own use case.
+- **Every use case is hosted in the app's own `UnaApp`** (`widgetbook/host.dart`,
+  `UseCaseHost`, desktop form factor), keyed by the Widgetbook URL — use case
+  *and* theme — so each view starts fresh. The theme switch is Widgetbook's
+  Theme addon; there are no knobs, because every state worth reviewing is its
+  own use case.
 - **One use case is one screen or one dialog, in one state — never a flow.**
   `DialogUseCase` draws the dialog *in place* over a realistic backdrop
-  (`landingBackdrop` for first-run dialogs, `StudioWindowMock` for anything
-  shown with a project open) behind the theme's barrier colour. Nothing is
-  pushed, so nothing sits over Widgetbook's controls. An earlier version drove
-  the real `show…` functions and a simulated install; it opened dialog after
-  dialog on top of Widgetbook and was replaced for exactly that. States that
-  sit behind a button are reached with a constructor parameter instead —
-  `NewProjectDialog.createOnOpen` is the one that exists.
+  (`landingBackdrop` for first-run dialogs, `overStudio(dialog)` for anything
+  shown with a project open). Nothing is pushed, so nothing sits over
+  Widgetbook's controls. An earlier version drove the real `show…` functions
+  and a simulated install; it opened dialog after dialog on top of Widgetbook
+  and was replaced for exactly that. States that sit behind a button are
+  reached with a constructor parameter instead — `NewProjectDialog.createOnOpen`
+  is the one that exists.
 - **The use case lives on a page above a "Closed." page.** A dialog's Cancel or
   Done pops it, as in the app, and leaves **Show again** rather than an empty
   navigator. Quit is the exception: it is `exit(0)`, and closes Widgetbook.
 - **Every dialog goes through `showAppDialog`** (`widgets/app_dialog.dart`),
-  never `showShadDialog` directly. shad defaults to the *root* navigator, which
+  never `showUnaDialog` directly. una defaults to the *root* navigator, which
   in the app is the only one but in Widgetbook is Widgetbook's: a dialog
-  opened from inside a use case — the toolbar's Publish to Cloud, say — would
+  opened from inside a use case — the panel's Publish to Cloud, say — would
   cover Widgetbook's own UI and outlive the use case that opened it, which
-  surfaces as a cascade of `Duplicate GlobalKey` assertions.
-- **Screens and dialogs are drawn at a real window size and scaled down**
-  (`AppWindow`, `kAppWindowSize` 1280×800), with `MediaQuery` saying so.
-  Widgetbook's canvas is narrower than App Studio's 670×720 minimum, so laid
-  out at canvas size the toolbar overflowed, and shad — which switches dialogs
-  to a phone layout below a 640-wide *screen* — centred dialog text and
-  stacked the buttons. Neither ever happens in the app. The catalog
-  test also builds the studio window at exactly the minimum
-  (`kMinAppWindowSize`), which is the overflow a real user could hit.
-- **`StudioWindowMock` is an open project assembled from the real parts** —
-  `StudioToolbar`, `LeftPaneHeader`, `ServerLogView`, `PreviewHeaderBar`,
-  `PreviewStatusOverlay`, `RegistrationCodeToast`. The log is the real view fed
-  a sample `RunnerLog` (`widgetbook/fakes/runner.dart` — the tests use the same
-  one); the preview is a placeholder where CEF would draw the app. As a use case of
-  its own it is live — hover shows tooltips, the toolbar's dialogs open inside
-  the canvas; as a dialog's backdrop it ignores the pointer.
+  surfaces as a cascade of `Duplicate GlobalKey` assertions. (It is also where
+  the floating window's shaped scrim is switched on.)
+- **Every window is drawn at its real size and scaled down to the canvas**
+  (`AppWindow`), with `MediaQuery` saying so — dialogs size themselves against
+  the screen it reports. `kAppWindowSize` is the start window (720×480) the
+  pre-project screens and their dialogs live in; `screen(child)` frames one.
+  Laid out at canvas size instead, screens would wrap and truncate where the
+  app never does. Around the window is `muted`, standing in for the desktop a
+  floating window shows through.
+- **`AppWindowMinimum` draws every resizable `AppWindow` below it at its
+  minimum** (`kMinAppWindowSize` = `kStartWindowMinSize`, or the docked
+  desktop window's minimum). The catalog test uses it for its third variant,
+  "smallest window" — the overflow a real user could hit. A floating window
+  has no minimum: it is the size it is.
+- **`StudioWindowMock` (`widgetbook/studio_window.dart`) is an open project
+  built from the real parts** — `SidePanel` and `DeviceViewport` laid out by
+  the app's own `ProjectWindowLayout`, with `PreviewStatusOverlay`,
+  `RegistrationCodeToast` and `LogPanelView` (the controller-free log panel)
+  fed a sample `RunnerLog` (`widgetbook/fakes/runner.dart` — the tests use the
+  same one). The preview is a placeholder where CEF would draw the app. Its
+  geometry is computed for a 1080p screen with `transparent: true`.
+  - **`studio(mock)`** is an open project as its own use case: framed at the
+    window's own size, and live — the panel's device, orientation and Show
+    Logs controls rearrange it as in the app, hover shows tooltips, its
+    dialogs open inside the canvas.
+  - **`overStudio(dialog, window: …)`** draws a dialog over it at that
+    window's size, with the shaped scrim on the panel and the device
+    (`dialogOpen: true`) rather than a full barrier. As a backdrop it ignores
+    the pointer.
+  - It opens with the logs closed, as a project does; `logsOpen: true` and
+    `view:` give the other arrangements.
 - **The widgets take narrow interfaces so they can be faked**, the pattern
   `ToolsView` started: `RecentProjectsView` (start page), `NewProjectView`
   (New Project — the folder picker, `serverpod create`, opening the result),
-  `FullRestartView`, `HotRestartView`, `ExternalEditorsView`,
-  `ProjectReadyView`, `ProvidersView`. The real controllers implement them
-  directly. Anything that was private only for tidiness and is worth reviewing
-  on its own — the toolbar, the pane headers, the uninstalling screen — is
-  public in its own file.
+  `ServerStatusView`, `FullRestartView`, `DatabaseRepairView`,
+  `RunnerActionsView`, `ExternalEditorsView`, `ProjectReadyView`,
+  `ProvidersView`, `SystemRequirementsView`. The real controllers implement
+  them directly. Anything that was private only for tidiness and is worth
+  reviewing on its own — the panel, the stack card, the uninstalling screen —
+  is public in its own file.
 - **The fakes live in `widgetbook/fakes/`** and the widget tests import them
   from there too, so the states Widgetbook shows and the states the tests pin
   are the same objects.
-- **`test/widgetbook/catalog_test.dart` builds every use case in both themes**
-  inside the same host, under an outer navigator standing in for Widgetbook's.
-  A use case that throws on build, overflows at desktop size, closes itself,
-  or pushes anything onto that outer navigator fails there rather than the
-  next time someone opens Widgetbook. Add new screens to the catalog; the test
-  picks them up.
+- **`test/widgetbook/catalog_test.dart` builds every use case three times** —
+  light, dark, and light at the smallest window — inside the same host, under
+  an outer navigator standing in for Widgetbook's. A use case that throws on
+  build, overflows, closes itself, or pushes anything onto that outer
+  navigator fails there rather than the next time someone opens Widgetbook.
+  Add new screens to the catalog; the test picks them up.
 - **Not covered:** the agent pane (switched off, and it takes a concrete
   `AgentController`), a live runner and CEF itself. Their surroundings are.
 
 ## Architecture notes
 
-- Long-lived controllers created in `main.dart`: `ThemeController`, `ProjectSession`, `ServerpodProcessController` (which owns the `RunnerLog`), `AgentController`.
+- Long-lived controllers created in `main.dart`: `ThemeController`, `ProjectSession`, `ServerpodProcessController` (which owns the `RunnerLog`), `AgentController`, `PreviewModeController`, `LogViewController` and `ProjectWindowController`.
 - **`teardownSession` takes every controller that owns a child process, and the parameters are required on purpose.** It is the one function both the quit path and Sparkle's `prepareForRelaunch` call, so anything optional there is a stray process waiting to happen — a runner of ours left up when Sparkle swaps the bundle.
 - `ServerpodProcessController` owns the runner's lifecycle and the attach, and signals when the preview is ready to load.
-- The menu bar lives above `ShadApp`, so menu-triggered dialogs use the `navigatorKey` context from `main.dart`.
+- The menu bar lives above `UnaApp`, so menu-triggered dialogs use the `navigatorKey` context from `main.dart`.
 - **Swapping `home` does not clear what is pushed over it — call `_clearPushedRoutes()`.** `home` is the *first* route, so a screen swap happens underneath any open route and is simply invisible: uninstalling with the New Project screen up left the user filling in a form for an app that had just deleted itself. The menu bar stays live behind every dialog and every full-screen route, so this is reachable from all three transitions that replace the screen, and all three call it — uninstall, the toolchain flip that swaps setup for the shell, and a project opening (⌘O and Open Recent work while New Project is up, and the project would otherwise load behind it). `Navigator.pop` ignores `PopScope`, which is what lets this clear a screen the *user* may not dismiss; `test/new_project_dialog_test.dart` pins that.
 - **The toolchain caller defers to a post-frame callback and the other two do not.** `ToolchainSetupDialog` closes itself on the same `ToolchainController` notification and is a later listener, so popping synchronously there would land first and leave its own `Navigator.pop` to hit `home`, emptying the navigator.
-- **A key Flutter reports as handled never reaches the menu bar**, so a focused widget that swallows keys takes every menu shortcut with it. The old xterm server log did exactly that — ⌘W arrived at the server as a `w`. The log is a `SelectionArea` over a list now (`ui/server_log/server_log_view.dart`), which answers ⌘C and ⌘A and lets everything else through; the search field is an ordinary text field. `test/server_log_view_test.dart` pins ⌘W and plain typing passing through, and copy working.
+- **A key Flutter reports as handled never reaches the menu bar**, so a focused widget that swallows keys takes every menu shortcut with it. The old xterm server log did exactly that — ⌘W arrived at the server as a `w`. The log is a `UnaSelectionArea` over a list now (`ui/server_log/server_log_view.dart`), which answers ⌘C and ⌘A and lets everything else through; the search field is an ordinary text field. `test/server_log_view_test.dart` pins ⌘W and plain typing passing through, and copy working.
 - **`MacAppMenu.install()` calls `MacMenuBar.reset()` first, and must keep doing so.** A hot restart replaces the Dart isolate but not the engine, its plugins or the native `NSMenu`, so without it every menu is added again on each restart — and `_recentItemIds` comes back empty, so Open Recent duplicates too. `reset()` removes exactly the items this plugin added: those are the ones carrying a String `representedObject`, which is also how the plugin finds items by id, so stock MainMenu.xib entries cannot be stripped.
 - **Never return `menuItem.isEnabled` from `validateMenuItem`** for an item the plugin overrode. Under automatic enabling AppKit *writes* `isEnabled` from the previous validation pass, so reading it back is a latch, not a query. MainMenu.xib ships `Preferences…` with no action at all, so AppKit disabled it before the override was installed and it could never re-enable — the Settings item was permanently greyed out. Overridden standard items are tracked in `overriddenItems` and validate to `true`; the Dart handler decides what happens when they fire.
 
@@ -1894,8 +2070,8 @@ that could not work — there is no Flutter SDK to build with yet.
   on purpose.** The menu item greys out, and `_showSettings` returns without
   opening anything. The shell is not even built in that state, so the second is
   belt to the first's braces — but every route into the dialog goes through that
-  one function (the menu item via `AgentController`'s handler, and the toolbar's
-  warning badge), and the only pane Settings could show then is a Tools tab
+  one function (the menu item via `AgentController`'s handler, and the panel's
+  missing-tools warning), and the only pane Settings could show then is a Tools tab
   duplicating the setup screen already on top of it.
 - **`MacMenuBar.setSettingsEnabled` is pushed before the menus are installed,
   not after.** The plugin installs its Settings override from a block queued at
@@ -1916,58 +2092,39 @@ that could not work — there is no Flutter SDK to build with yet.
 - The plugin re-applies the flag when it installs the override, because that
   runs from a block queued at registration and can land either side of the first
   channel call — and the override force-enables the item.
-- **Both screens share one backdrop.** `ui/landing_scaffold.dart` owns the black
-  logo banner and the gradient; `StartPage` and `ToolchainSetupScreen` supply
-  only what sits on top. They are two states of the same moment — the app open
-  with no project — so a different backdrop on each read as a different app. It
-  is its own file rather than something exported from `start_page.dart` because
-  that one imports `ProjectSession` and so drags in `dart:io`.
-- **Everything over that backdrop runs on `buildLandingTheme()`, in both system
-  brightnesses.** `LandingScaffold` wraps its child in it, so the landing screens
-  never read the system's light/dark setting: the image behind them does not
-  change either way, and light chrome on it would be dark text on a photograph.
-  Dialogs raised from these screens are `Navigator` routes and so are *not*
-  covered — they sit above the scaffold and keep the app's theme.
-- **The backdrop is the Serverpod design system's action gradient.**
-  `_LandingBackground` is one vertical `LinearGradient` of the six
-  `action-gradient-0`…`-100` tokens — near black at the banner, through indigo,
-  to blue at the floor — the background the design system gives a hero
-  *without* a feature image, and the same on every Serverpod product page. Its
-  other hero background, the `hero-cloud.webp` picture with the cyan glow, is
-  for heroes with a feature image and must not be recreated in code. Change
-  the stops only by changing the design system.
-- **Both landing surfaces are white glass, and that is downstream of the
-  gradient.** The action frames (`kLandingActionFrameSurface`) sit in the middle of it;
-  the recents panel (`kLandingPanelSurface` / `kLandingPanelBorder`) is thinner
-  so the deepest part still reads through. This only works because the drawn
-  backdrop stays dark at the bottom — the photograph it replaced washed out to
-  pale pink there, where a white scrim lightens an already-light surface, and
-  the panel had to be black glass with a *darker* edge to survive it. Restore a
-  light-bottomed backdrop and that inversion comes back with it. Everything with
-  an obvious slot rides in the scheme (`primary`, `card`, `accent`, `border`,
-  `mutedForeground`); the panel is the exception, having no token of its own.
-- **Both landing actions are the design system's `action` blue**
-  (`kLandingActionColor` #1973D6, hovering to `kLandingActionHoverColor`
-  #1561B4), each in the hero action's glass frame (`kLandingActionFrameSurface`
-  / `kLandingActionFrameBorder`). Creating and opening are the two ways in, not
-  a choice with a recommended answer, so neither gets primary/secondary
-  weighting. Not `kBrandBlue`: that is the app's accent, tuned for its own
-  surfaces.
-- **Nothing over the backdrop may leave a text colour unset.** A shad text role
-  with no colour falls through to the `DefaultTextStyle` `ShadApp` installed
-  from the *app* theme, which is the one thing on these screens that still
-  follows the system's light/dark setting. A recent project's path was set in
-  bare `textTheme.muted` and so went black in light mode while every explicitly
-  coloured string beside it stayed white. `kLandingSubduedForeground` is the
-  translucent white for type that should recede.
-- **A card nested around a control needs `concentricRadius`**, not the same
-  radius as the control. The two action buttons sit in 10px of card; sharing one
-  radius makes the visible ring of card measurably fatter at the corners than
-  along the edges.
-- The setup spinner is explicitly `Colors.white`. The backdrop is a fixed brand
-  image in both themes and the spinner sits over its saturated middle, where the
-  default (`primary`, brand blue) all but disappears — the same reason the banner
-  hardcodes black.
+- **The pre-project screens share one window and one scaffold.**
+  `LandingScaffold` (`ui/landing_scaffold.dart`) is a plain `UnaScaffold` +
+  `UnaPageContainer` in the app's own theme, in the small start window (see
+  *The project window*); `AppTitle` (the rocket mark and "App Studio", with a
+  subtitle) heads each screen. The start page, setup, New Project, the
+  requirements question and both uninstall screens all use it, so moving
+  between them never reads as a different app. It is its own file rather than
+  something exported from `start_page.dart` because that one imports
+  `ProjectSession` and so drags in `dart:io`.
+- **These screens follow the app's light/dark setting like everything
+  else** (dark unless the user picks otherwise). They used to be a brand gradient under a black logo banner in a
+  fixed dark theme, with every colour set by hand; that is gone, and with it
+  the reason to colour text explicitly. `assets/logo-horizontal.webp` has a
+  white wordmark, which would vanish on a light window: `AppMark` shows only
+  its rocket, and `ServerpodLogo` the whole logo with the wordmark
+  recoloured to the theme's ink (two clipped copies of the image, the right
+  one through a `srcIn` filter).
+- **The start page is a welcome window on the brand picture**
+  (`LandingScaffold(brand: true)`, `LandingBackground` —
+  `assets/start-background.webp`, near black at the top into a cyan glow,
+  covering the window, the same in light and dark). The whole logo with its
+  white wordmark (`ServerpodLogo(onDark: true)`) on the left and "Build a
+  full-stack app" (`h4`) on the right, in white (`kOnLandingBackground`),
+  then the two ways in — **New Project** and **Open Project**, both filled
+  white with the picture's indigo ink, no ellipses — on the left and the
+  recent projects on the right. That card is opaque white in the light
+  theme whatever the app's (`UnaTheme(data: buildLightTheme())`): the
+  theme's card is see-through and the picture read through it as grey. It
+  is the only pre-project screen on the picture; the others keep the plain
+  page. The list is a card that
+  fills the height left, its top level with New Project, rows with
+  `ListRowIcon` folders and Clear Recent Projects at its foot; with none,
+  the same card holds a `UnaEmpty`.
 - **Setup is a sequence of dialogs over a spinner** (`_drive()` in
   `toolchain_setup_screen.dart`), each blocking on the user so the loop cannot
   spin: the shim notice, then the legacy notice and cleanup, then the
@@ -2048,10 +2205,9 @@ that could not work — there is no Flutter SDK to build with yet.
   pushed routes a frame after a project closes and would pop it. The item is
   enabled whenever Open is; it used to be added disabled and never enabled.
 - **New Project** (start page + File menu) opens `ui/new_project_dialog.dart`: project name + location + external AI editors, then `ProjectCreator` (`process/project_creator.dart`) runs the bundled `serverpod create <name> --ide … --no-interactive` in that location.
-- **It is a screen, not a dialog over one.** `showNewProjectScreen` pushes a route whose `NewProjectScreen` draws the form on `LandingScaffold` — the same backdrop and fixed dark theme the start page uses, so arriving here does not read as a different app. There is no barrier, so nothing to blur and nothing to click through: a stray click beside a form holding a typed name used to throw it away. Cancel pops back to wherever it was opened from, which is the start page in the common case and the shell when it came from the File menu.
-- The form itself is still a `ShadDialog.alert` (`NewProjectDialog`), which is the variant with no close X — Cancel is the way out, and mid-run there is none. It is centred *outside* its `SingleChildScrollView`: a scroll view sized to its viewport pins a short child to the top.
-- **The form is put back on the app's theme**, with a `ShadTheme` read above `LandingScaffold` and reinstalled inside it. The landing theme is fixed dark because the gradient is, which is right for chrome sitting on that backdrop and wrong for a surface with its own background — a light app would otherwise show one dark panel here. Routes raised from the start page already behave this way by landing outside the scaffold; this one is inside it and has to say so.
-- **Every `--ide` value is an `IdeIntegration`, and exactly one is picked** — a `ShadRadioGroup` of `_IdeRadios`, three to a row. `--ide` is still a multi-option and the pick still goes out as its own flag; passing any value at all replaces the CLI's own defaults (claude, cursor, vscode), so what is picked is what is configured and nothing else.
+- **It is a screen, not a dialog over one.** `showNewProjectScreen` pushes a `UnaPageRoute` whose `NewProjectScreen` draws `AppTitle` and the form on `LandingScaffold`, in the same small window and theme as the start page. There is no barrier, so nothing to blur and nothing to click through: a stray click beside a form holding a typed name used to throw it away. Cancel pops back to wherever it was opened from, which is the start page in the common case and the shell when it came from the File menu.
+- The form (`NewProjectDialog`, its old name — it was a dialog over the landing backdrop once) fills the height it is given: the fields scroll, and the buttons stay in a row at the bottom. Cancel is the way out; mid-run there is none, and the row disappears rather than dims, since Cancel cannot stop the CLI and Create already ran.
+- **Every `--ide` value is an `IdeIntegration`, and exactly one is picked** — a `UnaRadioGroup` of `_IdeRadios`, three to a row. `--ide` is still a multi-option and the pick still goes out as its own flag; passing any value at all replaces the CLI's own defaults (claude, cursor, vscode), so what is picked is what is configured and nothing else.
 - **Picking one is mandatory, and Create is what says so.** `_canCreate` waits on the editor as well as the name. This replaced a set of checkboxes that could all be left clear plus a "No external editor selected" prompt (Continue / Pick Editor) raised *after* the user had committed — a control that cannot express the empty answer says the same thing up front and needs no prompt. `_hasExternalEditor` and `_confirmNoExternalEditor` are gone with it.
 - **`builtIn` still exists and nothing sets it any more.** It meant "configured whether or not it was asked for", and OpenCode was the only one, because App Studio ran it as its own agent. With `kOpenCodeAgentEnabled` off there is no Agent tab, so `IdeIntegration.opencode` takes `builtIn: kOpenCodeAgentEnabled` and a new project gets exactly what was picked. `configuredIdes()` is consequently an identity function today; it is kept because the flag can come back. Do not mark OpenCode's option specially — a checked-and-disabled box was tried and deliberately reverted.
 - Names must match `^[a-z][a-z0-9_]*$` (they become Dart package names); the input folds case and drops separators as you type.
@@ -2065,7 +2221,7 @@ that could not work — there is no Flutter SDK to build with yet.
 
 `ProjectCreator` writes `<project>/.appstudio/settings.json` after the CLI
 succeeds (`session/project_settings.dart`). It records which editors the user
-**picked**, which is what the toolbar's Open in … buttons are drawn from.
+**picked**, which is what the panel's Open in … buttons are drawn from.
 
 - **Picked, not configured — the distinction is the whole point of the file.**
   `configuredIdes` adds the `builtIn` entries whether or not they were asked
@@ -2106,10 +2262,12 @@ succeeds (`session/project_settings.dart`). It records which editors the user
 - It is triggered in `main.dart` from a `ProjectSession` listener that tracks the **project path**, not `hasProject` — switching straight from one project to another recompiles just as much, and the boolean never changes across that. The dialog is pushed from a post-frame callback: the session can notify mid-build, and pushing a route from inside a build is illegal.
 - "Don't show this again" is written to `project.startup_notice_dismissed` **only when the box is ticked**, and by the caller — the widget just pops the bool, which keeps it `dart:io`-free and easy to show in Widgetbook. This is a one-way door, so `test/project_startup_dialog_test.dart` covers both directions: OK alone must leave the pref unset.
 - The dialog is `barrierDismissible: false`. With the confirm button as the only action, a stray click on the barrier would otherwise silently discard a ticked checkbox.
-- It styles nothing itself. Two shad details make that possible, and both generalise:
-  - **`ShadDialog.alert` has no close X**; `ShadDialog` (primary) does. The only difference is that `primaryDialogTheme` sets `closeIconData` and `alertDialogTheme` does not, and there is no flag to turn it off — so pick the variant, don't fight it. Alert is also the right semantics for a notice you acknowledge rather than dismiss.
-  - **Body copy belongs in `description`, not a `child` with `textTheme.small`.** `small` is shadcn's *label* role — `w500` at `height: 1.0` (`font-medium leading-none`) — so paragraphs set in it read bold and cramped. `description` resolves to `style.body` over `textTheme.muted`: `w400` at `height: 1.43`.
-- The checkbox sits in `actions` beside the confirm button. The actions row defaults to `MainAxisSize.min` / `MainAxisAlignment.end`, so `spaceBetween` does nothing on its own — it needs `actionsMainAxisSize: MainAxisSize.max` too.
+- It styles nothing itself. Two una details make that possible, and both generalise:
+  - **`UnaDialog.alert` has no close button** unless given one — pick the
+    variant rather than fighting it. Alert is also the right semantics for a
+    notice you acknowledge rather than dismiss.
+  - **Body copy belongs in `description`, not a `child` with `textTheme.small`.** `small` is the *label* role — `w500` at `height: 1.0` — so paragraphs set in it read bold and cramped. `description` resolves to the dialog's body style over `textTheme.muted`: `w400` on a 20px line.
+- The checkbox sits in `actions` beside the confirm button. The actions row defaults to `MainAxisSize.min` / `MainAxisAlignment.end`, so `spaceBetween` does nothing on its own — it needs `actionsMainAxisSize: MainAxisSize.max` too (a `UnaDialogTheme` passed as the dialog's `style`).
 
 ### Two notices, in sequence, never stacked
 
@@ -2137,7 +2295,7 @@ after the other.
   the stock Help menu by title, as View is.
 - **The started notice names one editor and offers one button** —
   `featuredEditor`, the first of `ExternalEditorsView.editors`. A row of equally
-  weighted buttons is a decision; this is a next step. The toolbar carries the
+  weighted buttons is a decision; this is a next step. The panel carries the
   full set. With nothing openable the copy falls back to "your editor" and there
   is no button: naming an editor we cannot launch is an offer we can't keep.
 - **The Cursor tip carries a screenshot** (`assets/cursor-setup.png`), because
@@ -2353,9 +2511,19 @@ Windows needs Developer Mode, then Git for Windows, Flutter and Serverpod
   Ctrl+X/C/V/A/Z/Y become frame editing commands. Ctrl on other character
   keys stays the app's shortcut, modifiers go to both, and AltGr characters
   go to the page.
-- **Menus:** a shad menu strip (`windows_app_menu.dart`) with Ctrl
-  shortcuts. It repeats `MacAppMenu`'s enable rules, so change both together.
-  Linux mounts the same strip (see Linux).
+- **Menus:** an `UnaMenubar` strip across the top of the window
+  (`windows_app_menu.dart`) with Ctrl shortcuts. It repeats `MacAppMenu`'s
+  enable rules, so change both together. Linux mounts the same strip (see
+  Linux). It is hidden while the window floats (`stripHidden`), whose
+  shortcuts still work.
+- **The floating window is a borderless `WS_POPUP`**
+  (`windows/runner/app_window.cpp`), see-through by DWM blur-behind over an
+  empty region, with non-client rendering off and square corners, so DWM draws
+  no frame, shadow or border around the transparent margin. `WM_NCCALCSIZE`
+  makes the whole window client area; a drag is `WM_NCLBUTTONDOWN` with
+  `HTCAPTION`, so Windows runs the move; the panel's Close posts `WM_CLOSE`,
+  which reaches the same exit teardown. Leaving it restores the captioned
+  style. See *The project window*.
 - **Tooltips and copy** use `shortcutHint()`.
 - **Notifications:** toasts from the runner (`toast_notifications.cpp`). They
   need the installer's Start menu shortcut.
@@ -2493,8 +2661,12 @@ change is behaviour-neutral on all three (a null check, say).
   `initCEFProcesses` runs first in `main()`. The plugin's own patch script
   targets a file current Flutter no longer generates and is out of its
   CMake.
-- **Minimum window** 670×600, Windows' (`my_application.cc`), not macOS's
-  720. No compact window: Wayland does not let a program place its window.
+- **The window starts at 720×480, minimum 640×440** (`my_application.cc`),
+  the start window; Dart resizes it from there (`linux/runner/app_window.cc`).
+  **No floating window** (`supportsFloating` is false): Wayland does not let
+  a program place its window, so nothing could drag one. The phone and tablet layouts are drawn inside an ordinary window of fixed
+  size instead, and scaled down if a tiling window manager makes it smaller
+  (see *The project window*). There is no remembered desktop frame here.
 - **Keys in the preview:** the page gets them; Ctrl on any other character
   key stays the app's shortcut. Ctrl+A/C/V/X/Y/Z stay with the page.
 - **Clipboard goes through GTK.** On Wayland only a focused window may use
@@ -2507,8 +2679,8 @@ change is behaviour-neutral on all three (a null check, say).
   asks the user to create one as soon as the preview loads.
 - **Menus:** the Windows strip (`windows_app_menu.dart`), with Quit on
   Ctrl+Q instead of Exit on Alt+F4, Add to / Remove from Applications in
-  Help, and no Uninstall yet. **Fonts:** shad's Inter, as on Windows, and
-  the generic `monospace`. **URLs:** `xdg-open`.
+  Help, and no Uninstall yet. **Fonts:** the system UI font, and the
+  generic `monospace`. **URLs:** `xdg-open`.
 
 ### The AppImage
 
@@ -2534,5 +2706,5 @@ change is behaviour-neutral on all three (a null check, say).
 - After a UI change, look at it running — Widgetbook through the Dart MCP
   server (see Testing with the Dart MCP server) — as well as running the tests.
 - Keep diffs small; match existing naming and file placement.
-- Reuse `shad` components and cloudui patterns before inventing new ones.
+- Reuse `una` components (the `una-overview` skill) before inventing new ones.
 - Only commit or open PRs when explicitly asked.

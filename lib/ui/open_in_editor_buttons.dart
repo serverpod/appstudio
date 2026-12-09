@@ -11,7 +11,8 @@ import '../session/external_editors_view.dart';
 ///
 /// The first is the one the user picked when creating the project (the list
 /// is in preference order), so a project set up for one editor shows one
-/// plain button. Draws nothing when there are none.
+/// plain button. Ghost buttons, the arrow saying the project opens in
+/// another app. Draws nothing when there are none.
 class OpenInEditorButtons extends StatelessWidget {
   const OpenInEditorButtons({super.key, required this.editors});
 
@@ -30,10 +31,10 @@ class OpenInEditorButtons extends StatelessWidget {
         final featured = available.first;
         final others = available.skip(1).toList();
 
-        final button = UnaButton.outline(
-          expands: true,
+        final button = UnaButton.ghost(
+          size: UnaButtonSize.sm,
           onPressed: canOpen ? () => unawaited(editors.open(featured)) : null,
-          leading: const PhosphorIcon(PhosphorIconsRegular.arrowSquareOut),
+          trailing: const PhosphorIcon(PhosphorIconsRegular.arrowUpRight),
           child: Text('Open in ${featured.label}'),
         );
         final main = canOpen
@@ -45,20 +46,22 @@ class OpenInEditorButtons extends StatelessWidget {
         if (others.isEmpty) return main;
 
         return UnaRow(
-          gap: GapSize.sm,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(child: main),
+            Flexible(child: main),
             UnaDropdownMenu(
               items: [
                 for (final editor in others)
                   UnaMenuItem(
-                    leading:
-                        const PhosphorIcon(PhosphorIconsRegular.arrowSquareOut),
+                    leading: const PhosphorIcon(
+                      PhosphorIconsRegular.arrowSquareOut,
+                    ),
                     onPressed: () => unawaited(editors.open(editor)),
                     child: Text('Open in ${editor.label}'),
                   ),
               ],
-              builder: (context, controller, _) => UnaIconButton.outline(
+              builder: (context, controller, _) => UnaIconButton.ghost(
+                size: UnaButtonSize.sm,
                 icon: const PhosphorIcon(PhosphorIconsRegular.caretDown),
                 semanticLabel: 'Other editors',
                 tooltip: canOpen ? 'Open in another editor' : _waiting,

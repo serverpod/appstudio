@@ -37,7 +37,6 @@ class HotRestartButton extends StatelessWidget {
         return PanelActionButton(
           label: 'Hot Restart',
           icon: PhosphorIconsRegular.lightning,
-          busy: busy,
           // A failure the user asked for, rather than an action that was never
           // available: worth colouring, since the button otherwise looks like
           // the click did nothing.

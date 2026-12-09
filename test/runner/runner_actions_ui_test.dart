@@ -27,7 +27,7 @@ void main() {
       final actions = FakeRunnerActions(delay: Duration.zero);
       await pump(tester, HotRestartButton(actions: actions));
 
-      await tester.tap(find.text('Hot Restart'));
+      await tester.tap(find.byType(HotRestartButton));
       await tester.pumpAndSettle();
 
       expect(actions.calls, ['hotRestart']);
@@ -44,7 +44,7 @@ void main() {
       expect(hotRestart(tester).onPressed, isNull);
     });
 
-    testWidgets('shows a spinner while restarting, and is held off',
+    testWidgets('is held off while restarting, with no spinner',
         (tester) async {
       await pump(
         tester,
@@ -53,9 +53,8 @@ void main() {
         ),
       );
 
-      // una swaps the spinner in a frame after the button is built.
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.byType(UnaSpinner), findsOneWidget);
+      expect(find.byType(UnaSpinner), findsNothing);
       expect(hotRestart(tester).onPressed, isNull);
     });
   });
