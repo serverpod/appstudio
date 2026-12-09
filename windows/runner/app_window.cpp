@@ -247,7 +247,9 @@ void AppWindow::ApplyLayout(const Layout& layout) {
     size = WindowSizeFor(layout.width, layout.height);
   }
 
-  int left;
+  // LONG, as the rectangles it is clamped to are: std::min and std::max take
+  // one type, and MSVC finds no overload for an int beside a LONG.
+  LONG left;
   const int top = layout.anchor == "center"
                       ? (frame.top + frame.bottom) / 2 - size.cy / 2
                       : frame.top;
