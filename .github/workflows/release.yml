@@ -264,7 +264,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.7
+          flutter-version: 3.50.0
           cache: true
 
       # CEF is fetched and its wrapper built from source on every release, not
@@ -405,7 +405,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.7
+          flutter-version: 3.50.0
           cache: true
 
       - name: Dependencies
@@ -569,7 +569,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.7
+          flutter-version: 3.50.0
           cache: true
 
       # CEF is downloaded by the first CMake configure, and appimagetool and

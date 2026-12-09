@@ -834,7 +834,10 @@ notifying on every poll tick.
 
 ### Prerequisites (dev machine)
 
-- **Flutter 3.44+** / **Dart 3.12+** (host SDK for building App Studio itself)
+- **Flutter 3.50+** / **Dart 3.14+** (host SDK for building App Studio itself) —
+  `una` 0.1.3 requires Dart 3.14. CI and the release workflows pin 3.50.0
+  (`flutter-version` in `.github/workflows/ci.yml` and `release.yml`); move
+  those with any bump.
 - **CEF / webview_cef:** `brew install cmake ninja`; then `cd macos && pod install`  
   (CEF binaries download into `packages/webview_cef/macos/third/cef/` — gitignored)
 
@@ -2408,7 +2411,7 @@ check, and the macOS code paths stay as they were.
 
 ### Dev machine
 
-- Flutter 3.47 / Dart 3.12+ on `Path`, Visual Studio 2022 with *Desktop
+- Flutter 3.50 / Dart 3.14+ on `Path`, Visual Studio 2022 with *Desktop
   development with C++*, Developer Mode on, long paths on
   (`LongPathsEnabled`), `git config --global core.longpaths true`.
 - `flutter run -d windows`. CEF (`packages/webview_cef/third/cef`) and
@@ -2619,7 +2622,7 @@ change is behaviour-neutral on all three (a null check, say).
 
 ### Dev machine
 
-- Flutter 3.44+ on `PATH`, plus Flutter's Linux desktop dependencies
+- Flutter 3.50+ on `PATH`, plus Flutter's Linux desktop dependencies
   (Ubuntu: `clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
   libstdc++-12-dev`; Arch: `clang cmake ninja pkgconf gtk3`). CEF downloads on the first CMake configure.
 - `flutter run -d linux`. The Makefile's run targets (`start`,
