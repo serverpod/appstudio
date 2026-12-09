@@ -1,16 +1,15 @@
 import 'package:appstudio/session/project_session.dart';
-import 'package:appstudio/theme/app_theme.dart';
+import 'package:appstudio/ui/landing_scaffold.dart';
 import 'package:appstudio/ui/start_page.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:una/una.dart';
 
-/// The start page is drawn over a fixed brand image, so two of its rules are
-/// not visible in the widget tree and are easy to undo by accident: it never
-/// follows the system brightness, and it shows a shortcut rather than a
-/// history.
+import 'support/una_test_app.dart';
+
+/// The start page shows a shortcut, not a history, and follows the app's
+/// theme now that it is a plain window rather than a branded backdrop.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -21,21 +20,30 @@ void main() {
     return session;
   }
 
-  Future<void> pump(WidgetTester tester, ProjectSession session) async {
+  Future<void> pump(
+    WidgetTester tester,
+    ProjectSession session, {
+    Brightness brightness = Brightness.light,
+  }) async {
+    // App Studio's start window.
+    tester.view.physicalSize = const Size(720, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: StartPage(session: session, onNewProject: () {}),
+      testApp(
+        StartPage(session: session, onNewProject: () {}),
+        brightness: brightness,
       ),
     );
     await tester.pump();
   }
 
-  testWidgets('stays dark under a light app theme', (tester) async {
-    await pump(tester, await sessionWith([]));
-
-    final context = tester.element(find.text('Build your full-stack app'));
-    expect(ShadTheme.of(context).brightness, Brightness.dark);
+  testWidgets('follows the app theme', (tester) async {
+    for (final brightness in Brightness.values) {
+      await pump(tester, await sessionWith([]), brightness: brightness);
+      final context = tester.element(find.text('New Project'));
+      expect(UnaTheme.of(context).brightness, brightness);
+    }
   });
 
   testWidgets('shows at most five recent projects', (tester) async {
@@ -50,33 +58,74 @@ void main() {
     expect(find.text('project_0'), findsOneWidget);
     expect(find.text('project_4'), findsOneWidget);
     expect(find.text('project_5'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('paints a project path in white under a light app theme', (
-    tester,
-  ) async {
-    // Resolved through DefaultTextStyle rather than read off the widget: a
-    // text role with no colour of its own inherits the one `ShadApp` installed
-    // from the *app* theme, which is the only thing on this screen that still
-    // follows the system brightness. That is how the path — and nothing beside
-    // it — came out black over the backdrop.
-    await pump(tester, await sessionWith(['/tmp/project_0']));
-
-    final paragraph = tester.renderObject<RenderParagraph>(
-      find.text('/tmp/project_0'),
-    );
-    final color = paragraph.text.style?.color;
-
-    expect(color, isNotNull);
-    expect([color!.r, color.g, color.b], everyElement(1.0), reason: 'white');
-    expect(color.a, lessThan(1.0), reason: 'a path should recede');
-  });
-
-  testWidgets('offers no recents section when there are none', (tester) async {
+  testWidgets('says so when there are no recent projects', (tester) async {
     await pump(tester, await sessionWith([]));
 
-    expect(find.text('RECENT PROJECTS'), findsNothing);
+    expect(find.text('Clear Recent Projects'), findsNothing);
+    expect(find.text('No recent projects'), findsOneWidget);
     expect(find.text('New Project'), findsOneWidget);
     expect(find.text('Open Project'), findsOneWidget);
+  });
+
+  for (final (name, recents) in [
+    ('with recent projects', ['/tmp/alpha', '/tmp/beta']),
+    ('with none', <String>[]),
+  ]) {
+    testWidgets('$name, the list fills the height, level with New Project', (
+      tester,
+    ) async {
+      await pump(tester, await sessionWith(recents));
+
+      final list = tester.getRect(
+        find.byKey(const ValueKey('recent-projects')),
+      );
+      final button = tester.getRect(find.byKey(const ValueKey('new-project')));
+      expect(list.top, button.top);
+      // Down to the page's bottom margin: no more than a margin's worth of
+      // room under it in the 480-point window.
+      expect(480 - list.bottom, lessThanOrEqualTo(32));
+      // Logo and headline above the list, with room between them.
+      final headline = tester.getRect(
+        find.byKey(const ValueKey('start-headline')),
+      );
+      expect(list.top - headline.bottom, greaterThanOrEqualTo(16));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('sits on the brand picture, with white on it', (tester) async {
+    for (final brightness in Brightness.values) {
+      await pump(tester, await sessionWith([]), brightness: brightness);
+      expect(find.byType(LandingBackground), findsOneWidget);
+      final headline = tester.widget<Text>(
+        find.byKey(const ValueKey('start-headline')),
+      );
+      expect(headline.style?.color, kOnLandingBackground);
+      final newProject = tester.widget<UnaButton>(
+        find.byKey(const ValueKey('new-project')),
+      );
+      expect(newProject.style?.backgroundColor, kOnLandingBackground);
+      final openProject = tester.widget<UnaButton>(
+        find.byKey(const ValueKey('open-project')),
+      );
+      expect(openProject.style?.backgroundColor, kOnLandingBackground);
+      // The recent projects card is opaque white in both themes.
+      final card = tester.widget<UnaCard>(
+        find.byKey(const ValueKey('recent-projects')),
+      );
+      expect(card.style?.backgroundColor, const Color(0xFFFFFFFF));
+      expect(
+        UnaTheme.of(tester.element(find.text('No recent projects'))).brightness,
+        Brightness.light,
+      );
+    }
+  });
+
+  testWidgets('no ellipses on the two ways in', (tester) async {
+    await pump(tester, await sessionWith([]));
+    expect(find.textContaining('…'), findsNothing);
   });
 }

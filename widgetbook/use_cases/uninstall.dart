@@ -3,14 +3,13 @@ import 'package:appstudio/ui/about_dialog.dart';
 import 'package:appstudio/ui/uninstall/uninstall_confirm_dialog.dart';
 import 'package:appstudio/ui/uninstall/uninstalled_screen.dart';
 import 'package:appstudio/uninstall/uninstall_result.dart';
+import 'package:flutter/widgets.dart';
 import 'package:widgetbook/widgetbook.dart';
 
 import '../host.dart';
 import '../studio_window.dart';
 
-DialogUseCase _confirm(List<ToolId> removable) => DialogUseCase(
-      backdrop: const StudioWindowMock(),
-      dialog: UninstallConfirmDialog(removableTools: removable),
+Widget _confirm(List<ToolId> removable) => overStudio(UninstallConfirmDialog(removableTools: removable),
     );
 
 final uninstallFolder = WidgetbookFolder(
@@ -22,9 +21,7 @@ final uninstallFolder = WidgetbookFolder(
       useCases: [
         WidgetbookUseCase(
           name: 'Default',
-          builder: (_) => const DialogUseCase(
-            backdrop: StudioWindowMock(),
-            dialog: AboutAppStudioDialog(
+          builder: (_) => overStudio(AboutAppStudioDialog(
               versionLabel: 'Version 0.2.3 (build 22)',
             ),
           ),

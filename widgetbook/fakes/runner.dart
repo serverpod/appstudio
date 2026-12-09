@@ -107,10 +107,31 @@ const refusedMigration = MigrationResult(
 
 /// A server status that is whatever it was built as.
 class FakeServerStatus extends ChangeNotifier implements ServerStatusView {
-  FakeServerStatus(this.serverStatus);
+  FakeServerStatus(this.serverStatus, {StackStatus? stack})
+      : stackStatus = stack ?? stackFor(serverStatus);
 
   @override
   ServerStatus serverStatus;
+
+  @override
+  StackStatus stackStatus;
+
+  /// A stack that agrees with a one-line [status], for fakes that only set
+  /// that.
+  static StackStatus stackFor(ServerStatus status) => switch (status.kind) {
+        ServerStatusKind.running => StackStatus(
+            server: const StackPart(StackPartState.up, 'Running'),
+            database: const StackPart(StackPartState.up, 'Running'),
+            app: StackPart(
+              StackPartState.up,
+              'localhost:53817',
+              title: 'Demo app',
+              link: Uri.parse('http://localhost:53817/'),
+            ),
+          ),
+        ServerStatusKind.stopped => StackStatus.allDown(status.message),
+        ServerStatusKind.busy => StackStatus.allBusy(status.message),
+      };
 }
 
 const sampleAppId = 'demo';

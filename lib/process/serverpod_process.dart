@@ -28,6 +28,18 @@ import 'tool_command.dart';
 
 enum ProcessState { idle, starting, running, stopping }
 
+/// `serverpod runner start` exited before a runner could be attached to.
+/// [reason] is the last error the runner logged, when it got that far.
+class RunnerStartFailed implements Exception {
+  RunnerStartFailed(this.message, {this.reason});
+
+  final String message;
+  final String? reason;
+
+  @override
+  String toString() => message;
+}
+
 /// A `serverpod runner start` in flight: its output, and how it ended.
 class RunnerLaunch {
   RunnerLaunch({
@@ -59,6 +71,11 @@ typedef DependencyResolver =
 
 /// `(pid 12345)`, as `serverpod runner start` names the runner it spawned.
 final _runnerPid = RegExp(r'\(pid (\d+)\)');
+
+/// How far back from a runner going away an error it logged still counts as
+/// the reason. Its last words land milliseconds before the socket closes; an
+/// older error is more likely a request the pod failed an hour ago.
+const kRunnerExitReasonWindow = Duration(seconds: 10);
 
 /// Owns the project's Serverpod runner: starts or finds it, attaches to it,
 /// mirrors its log, and sends it commands.
@@ -241,6 +258,70 @@ class ServerpodProcessController extends ChangeNotifier
       PreviewPhase.failed =>
         const ServerStatus.stopped('Stopped'),
     };
+  }
+
+  /// The stack card's three parts. Server and database move together — the
+  /// runner reports no state of its own for the embedded Postgres — except
+  /// that a database App Studio found damaged is the one part that says so.
+  StackStatus stackStatus() {
+    switch (state) {
+      case ProcessState.stopping:
+        return StackStatus.allBusy('Stopping');
+      case ProcessState.idle:
+        if (_resettingDatabase) {
+          return const StackStatus(
+            server: StackPart(StackPartState.busy, 'Waiting'),
+            database: StackPart(StackPartState.busy, 'Resetting'),
+            app: StackPart(StackPartState.down, 'Stopped'),
+          );
+        }
+        if (databaseIsDamaged) {
+          return const StackStatus(
+            server: StackPart(StackPartState.down, 'Stopped'),
+            database: StackPart(StackPartState.down, 'Damaged'),
+            app: StackPart(StackPartState.down, 'Stopped'),
+          );
+        }
+        return StackStatus.allDown(_error == null ? 'Stopped' : 'Failed');
+      case ProcessState.starting || ProcessState.running:
+        break;
+    }
+    if (_stage == RunnerStage.degraded) {
+      return StackStatus.allDown('Build failed');
+    }
+    if (_error != null) return StackStatus.allDown('Failed');
+
+    const serverUp = StackPart(StackPartState.up, 'Running');
+    final app = previewApp;
+    final url = previewUrl;
+    final stack = switch (phase) {
+      PreviewPhase.ready => StackStatus(
+          server: serverUp,
+          database: serverUp,
+          app: StackPart(
+            StackPartState.up,
+            url == null ? 'Running' : '${url.host}:${url.port}',
+            link: url,
+          ),
+        ),
+      PreviewPhase.loadingApp || PreviewPhase.connecting => const StackStatus(
+          server: serverUp,
+          database: serverUp,
+          app: StackPart(StackPartState.busy, 'Launching'),
+        ),
+      PreviewPhase.fetchingDependencies => StackStatus.allBusy('Fetching packages'),
+      PreviewPhase.startingServerpod ||
+      PreviewPhase.waitingForServer => StackStatus.allBusy('Starting'),
+      PreviewPhase.idle ||
+      PreviewPhase.stopping ||
+      PreviewPhase.failed => StackStatus.allDown('Stopped'),
+    };
+    // The app row goes by the app's own name once the runner has said it.
+    return StackStatus(
+      server: stack.server,
+      database: stack.database,
+      app: stack.app.titled(app?.name),
+    );
   }
 
   /// A runner label as a status line, without the trailing dots the CLI adds
@@ -481,6 +562,11 @@ class ServerpodProcessController extends ChangeNotifier
           _runnerLaunchesApps = true;
           await _attach(socketPath, epoch);
       }
+    } on RunnerStartFailed catch (e) {
+      if (cancelled()) return;
+      final pid = _pid;
+      _fail(e.message, reason: e.reason);
+      _watchForRunner(ignoring: pid);
     } catch (e) {
       if (cancelled()) return;
       final pid = _pid;
@@ -588,9 +674,16 @@ class ServerpodProcessController extends ChangeNotifier
       }
       if (exitCode != null) {
         _launch = null;
-        throw Exception(
+        // A runner refused at startup (a port held by something that is not
+        // a runner, say) dies before it can be attached to, so its reason is
+        // only in its log file. The pid comes from the CLI's output.
+        final pid = _pid;
+        throw RunnerStartFailed(
           'The Serverpod runner did not start (`serverpod runner start` exited '
           'with code $exitCode). The server log has its output.',
+          reason: pid == null
+              ? null
+              : await runnerStartupError(serverDir, pid: pid),
         );
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -719,6 +812,14 @@ class ServerpodProcessController extends ChangeNotifier
     // It has gone. Whoever stopped it, the session is over — until someone
     // starts another, which the watch picks up.
     final exitCode = _exitCode;
+    // A runner that dies after the attach — a crash, or a shutdown it chose —
+    // usually logged why on the way out; the exit code alone does not say.
+    final reason = log
+        .latestRunnerError(
+          since: DateTime.now().subtract(kRunnerExitReasonWindow),
+        )
+        ?.message
+        .trim();
     final wasOwned = _owned;
     final pid = _pid;
     _resetRunner();
@@ -730,6 +831,7 @@ class ServerpodProcessController extends ChangeNotifier
         exitCode == null
             ? 'The Serverpod runner stopped unexpectedly.'
             : 'The Serverpod runner stopped with exit code $exitCode.',
+        reason: reason,
       );
     }
     notifyListeners();
@@ -978,8 +1080,11 @@ class ServerpodProcessController extends ChangeNotifier
     }
   }
 
-  void _fail(String message) {
-    _error = message;
+  /// Records a failure: [message] goes to the log, and [reason] — when the
+  /// runner said why — is what the status shows instead. The runner's own line
+  /// is already in the log, so it is not written twice.
+  void _fail(String message, {String? reason}) {
+    _error = (reason == null || reason.isEmpty) ? message : reason;
     log.addLocal(message, level: RunnerLogLevel.error);
     notifyListeners();
     unawaited(_lookForDatabaseDamage());
@@ -1212,6 +1317,9 @@ class _ProcessServerStatus implements ServerStatusView {
 
   @override
   ServerStatus get serverStatus => _process.serverStatus();
+
+  @override
+  StackStatus get stackStatus => _process.stackStatus();
 
   @override
   void addListener(VoidCallback listener) => _changes.addListener(listener);

@@ -7,15 +7,15 @@ import 'package:appstudio/toolchain/tool_status.dart';
 import 'package:appstudio/runner/runner_actions_view.dart';
 import 'package:appstudio/runner/server_status.dart';
 import 'package:appstudio/ui/hot_restart_button.dart';
+import 'package:appstudio/ui/panel/stack_status_card.dart';
 import 'package:appstudio/ui/server_log/log_view_controller.dart';
 import 'package:appstudio/ui/migration_commands.dart';
 import 'package:appstudio/ui/server_log/server_log_view.dart';
-import 'package:appstudio/ui/preview_header_bars.dart';
 import 'package:appstudio/ui/project_started_dialog.dart';
 import 'package:appstudio/ui/project_startup_dialog.dart';
 import 'package:appstudio/ui/publish_to_cloud_button.dart';
 import 'package:appstudio/ui/reset_database_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:widgetbook/widgetbook.dart';
 
 import '../fakes/cloud.dart';
@@ -43,7 +43,7 @@ Widget _overStudio(
   Widget dialog, {
   PreviewPhase phase = PreviewPhase.ready,
 }) =>
-    DialogUseCase(backdrop: StudioWindowMock(phase: phase), dialog: dialog);
+    overStudio(dialog, window: StudioWindowMock(phase: phase));
 
 final projectFolder = WidgetbookFolder(
   name: 'Open project',
@@ -51,6 +51,48 @@ final projectFolder = WidgetbookFolder(
     WidgetbookComponent(
       name: 'Studio window',
       useCases: [
+        // The arrangements: where the panel goes, with the logs closed and
+        // open.
+        for (final (name, view) in [
+          ('Phone', PreviewView.phonePortrait),
+          (
+            'Phone, landscape',
+            const PreviewView(
+              PreviewDevice.phone,
+              PreviewOrientation.landscape,
+            ),
+          ),
+          (
+            'Tablet',
+            const PreviewView(
+              PreviewDevice.tablet,
+              PreviewOrientation.portrait,
+            ),
+          ),
+          (
+            'Tablet, landscape',
+            const PreviewView(
+              PreviewDevice.tablet,
+              PreviewOrientation.landscape,
+            ),
+          ),
+          ('Desktop', PreviewView.desktop),
+        ])
+          for (final (suffix, logsOpen, collapsed) in [
+            ('', false, false),
+            (', logs open', true, false),
+            (', panel minimized', false, true),
+          ])
+            WidgetbookUseCase(
+              name: '$name$suffix',
+              builder: (_) => studio(
+                StudioWindowMock(
+                  view: view,
+                  logsOpen: logsOpen,
+                  panelCollapsed: collapsed,
+                ),
+              ),
+            ),
         for (final (name, phase) in [
           ('Fetching packages', PreviewPhase.fetchingDependencies),
           ('Booting Serverpod', PreviewPhase.startingServerpod),
@@ -60,11 +102,17 @@ final projectFolder = WidgetbookFolder(
         ])
           WidgetbookUseCase(
             name: name,
-            builder: (_) => screen(StudioWindowMock(phase: phase)),
+            builder: (_) => studio(StudioWindowMock(phase: phase)),
           ),
         WidgetbookUseCase(
+          name: 'Launching the app',
+          builder: (_) => studio(
+            const StudioWindowMock(phase: PreviewPhase.connecting),
+          ),
+        ),
+        WidgetbookUseCase(
           name: 'Project failed to build',
-          builder: (_) => screen(
+          builder: (_) => studio(
             const StudioWindowMock(
               phase: PreviewPhase.failed,
               errorMessage: 'The project failed to build, so the server is '
@@ -75,7 +123,7 @@ final projectFolder = WidgetbookFolder(
         ),
         WidgetbookUseCase(
           name: 'Database damaged',
-          builder: (_) => screen(
+          builder: (_) => studio(
             StudioWindowMock(
               phase: PreviewPhase.failed,
               status: const ServerStatus.stopped(
@@ -89,15 +137,16 @@ final projectFolder = WidgetbookFolder(
         ),
         WidgetbookUseCase(
           name: 'App log tab',
-          builder: (_) => screen(
+          builder: (_) => studio(
             const StudioWindowMock(
+              logsOpen: true,
               logTab: LogTab(AppLogSource(sampleAppId)),
             ),
           ),
         ),
         WidgetbookUseCase(
           name: 'Hot restarting',
-          builder: (_) => screen(
+          builder: (_) => studio(
             StudioWindowMock(
               actions: FakeRunnerActions(
                 runningAction: RunnerAction.hotRestart,
@@ -107,13 +156,13 @@ final projectFolder = WidgetbookFolder(
         ),
         WidgetbookUseCase(
           name: 'Registration code',
-          builder: (_) => screen(
+          builder: (_) => studio(
             const StudioWindowMock(registrationCode: '842 117'),
           ),
         ),
         WidgetbookUseCase(
           name: 'Restarting',
-          builder: (_) => screen(
+          builder: (_) => studio(
             StudioWindowMock(
               phase: PreviewPhase.startingServerpod,
               process: FakeFullRestart(isTransitioning: true),
@@ -122,7 +171,7 @@ final projectFolder = WidgetbookFolder(
         ),
         WidgetbookUseCase(
           name: 'A tool went missing',
-          builder: (_) => screen(
+          builder: (_) => studio(
             StudioWindowMock(
               tools: FakeToolsView(inventory: _missingFlutterInventory),
             ),
@@ -130,14 +179,8 @@ final projectFolder = WidgetbookFolder(
         ),
         WidgetbookUseCase(
           name: 'No external editor',
-          builder: (_) => screen(
+          builder: (_) => studio(
             StudioWindowMock(editors: FakeExternalEditors()),
-          ),
-        ),
-        WidgetbookUseCase(
-          name: 'Desktop preview',
-          builder: (_) => screen(
-            const StudioWindowMock(viewMode: PreviewViewMode.desktop),
           ),
         ),
       ],
@@ -292,44 +335,79 @@ final projectFolder = WidgetbookFolder(
       ],
     ),
     WidgetbookComponent(
-      name: 'Preview header',
+      name: 'Full stack status',
       useCases: [
-        for (final minimized in [false, true])
-          WidgetbookUseCase(
-            name: minimized ? 'Minimized (desktop)' : 'Default',
-            builder: (_) => ComponentCanvas(
-              width: 720,
-              child: PreviewHeaderBar(
-                previewBrightness: Brightness.light,
-                viewMode: minimized
-                    ? PreviewViewMode.desktop
-                    : PreviewViewMode.phonePortrait,
-                minimized: minimized,
-                onPreviewThemeChanged: (_) {},
-                onViewModeChanged: (_) {},
-                onToggleMinimized: () {},
-              ),
+        for (final (name, status) in [
+          ('Running', const ServerStatus.running()),
+          ('Starting', const ServerStatus.busy('Compiling server')),
+          ('Stopped', const ServerStatus.stopped('Stopped')),
+          (
+            'Failed',
+            const ServerStatus.stopped(
+              'Build failed',
+              detail: 'The project failed to build.',
             ),
           ),
-        for (final (name, status) in [
-          ('running', const ServerStatus.running()),
-          ('loading', const ServerStatus.busy('Compiling server')),
-          ('stopped', const ServerStatus.stopped('Stopped')),
         ])
           WidgetbookUseCase(
-            name: 'Compact window control bar, $name',
+            name: name,
             builder: (_) => ComponentCanvas(
-              width: null,
-              child: CompactControlBar(
+              width: 360,
+              child: StackStatusCard(
                 status: FakeServerStatus(status),
-                viewMode: PreviewViewMode.phonePortrait,
-                previewBrightness: Brightness.dark,
-                onViewModeChanged: (_) {},
-                onPreviewThemeChanged: (_) {},
-                onExpand: () {},
+                process: FakeFullRestart(
+                  isStopped: status.kind == ServerStatusKind.stopped,
+                ),
+                database: FakeDatabaseRepair(),
+                onViewLogs: () {},
               ),
             ),
           ),
+        WidgetbookUseCase(
+          name: 'Launching the app',
+          builder: (_) => ComponentCanvas(
+            width: 360,
+            child: StackStatusCard(
+              status: FakeServerStatus(
+                const ServerStatus.busy('Launching demo_flutter'),
+                stack: const StackStatus(
+                  server: StackPart(StackPartState.up, 'Running'),
+                  database: StackPart(StackPartState.up, 'Running'),
+                  app: StackPart(
+                    StackPartState.busy,
+                    'Launching',
+                    title: 'Demo app',
+                  ),
+                ),
+              ),
+              process: FakeFullRestart(),
+              database: FakeDatabaseRepair(),
+              onViewLogs: () {},
+            ),
+          ),
+        ),
+        WidgetbookUseCase(
+          name: 'Database damaged',
+          builder: (_) => ComponentCanvas(
+            width: 360,
+            child: StackStatusCard(
+              status: FakeServerStatus(
+                const ServerStatus.stopped(
+                  'Database error',
+                  detail: kDatabaseDamagedExplanation,
+                ),
+                stack: const StackStatus(
+                  server: StackPart(StackPartState.down, 'Stopped'),
+                  database: StackPart(StackPartState.down, 'Damaged'),
+                  app: StackPart(StackPartState.down, 'Stopped'),
+                ),
+              ),
+              process: FakeFullRestart(isStopped: true),
+              database: FakeDatabaseRepair(databaseIsDamaged: true),
+              onViewLogs: () {},
+            ),
+          ),
+        ),
       ],
     ),
   ],

@@ -1,31 +1,24 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../session/external_editors_view.dart';
-import '../theme/app_theme.dart';
-import '../widgets/menu_item_tile.dart';
 
-/// One “Open in …” button per external editor the open project was configured
-/// for and that is actually installed.
+/// "Open in …" for the external editors the project was configured for and
+/// that are installed: the first of them as a button, the rest in a menu
+/// beside it.
 ///
-/// Draws nothing at all when there are none, including the trailing gap — the
-/// common case on a project set up with no external editor, where a stray 10px
-/// would be the only trace of it.
+/// The first is the one the user picked when creating the project (the list
+/// is in preference order), so a project set up for one editor shows one
+/// plain button. Ghost buttons, the arrow saying the project opens in
+/// another app. Draws nothing when there are none.
 class OpenInEditorButtons extends StatelessWidget {
-  const OpenInEditorButtons({
-    super.key,
-    required this.editors,
-    this.compact = false,
-  });
+  const OpenInEditorButtons({super.key, required this.editors});
 
   final ExternalEditorsView editors;
 
-  /// One "Open in…" button with a menu of the editors instead of a button
-  /// each — for a narrow window, where a row of them would push the restart
-  /// buttons off the toolbar.
-  final bool compact;
+  static const _waiting = 'Waiting for your project to start';
 
   @override
   Widget build(BuildContext context) {
@@ -35,129 +28,49 @@ class OpenInEditorButtons extends StatelessWidget {
         final available = editors.editors;
         if (available.isEmpty) return const SizedBox.shrink();
         final canOpen = editors.canOpen;
+        final featured = available.first;
+        final others = available.skip(1).toList();
 
-        if (compact) {
-          return Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: _OpenInMenu(editors: editors, canOpen: canOpen),
-          );
-        }
+        final button = UnaButton.ghost(
+          size: UnaButtonSize.sm,
+          onPressed: canOpen ? () => unawaited(editors.open(featured)) : null,
+          trailing: const PhosphorIcon(PhosphorIconsRegular.arrowUpRight),
+          child: Text('Open in ${featured.label}'),
+        );
+        final main = canOpen
+            ? button
+            : UnaTooltip(
+                builder: (context) => const Text(_waiting),
+                child: button,
+              );
+        if (others.isEmpty) return main;
 
-        return Row(
+        return UnaRow(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final editor in available)
-              Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: _OpenInEditorButton(
-                  editor: editor,
-                  onPressed: canOpen
-                      ? () => unawaited(editors.open(editor))
-                      : null,
-                ),
+            Flexible(child: main),
+            UnaDropdownMenu(
+              items: [
+                for (final editor in others)
+                  UnaMenuItem(
+                    leading: const PhosphorIcon(
+                      PhosphorIconsRegular.arrowSquareOut,
+                    ),
+                    onPressed: () => unawaited(editors.open(editor)),
+                    child: Text('Open in ${editor.label}'),
+                  ),
+              ],
+              builder: (context, controller, _) => UnaIconButton.ghost(
+                size: UnaButtonSize.sm,
+                icon: const PhosphorIcon(PhosphorIconsRegular.caretDown),
+                semanticLabel: 'Other editors',
+                tooltip: canOpen ? 'Open in another editor' : _waiting,
+                onPressed: canOpen ? controller.toggle : null,
               ),
-            const SizedBox(width: 6),
+            ),
           ],
         );
       },
-    );
-  }
-}
-
-class _OpenInEditorButton extends StatelessWidget {
-  const _OpenInEditorButton({required this.editor, required this.onPressed});
-
-  final ExternalEditor editor;
-
-  /// Null while the project is still starting.
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final button = ShadButton.ghost(
-      // Matches the icon buttons beside it, so the toolbar's right-hand cluster
-      // sits on one line rather than stepping.
-      height: kToolbarIconButtonSize,
-      size: ShadButtonSize.sm,
-      // `enabled` is what dims it — a null handler on its own leaves the button
-      // inert but looking live, which reads as a broken click.
-      enabled: onPressed != null,
-      onPressed: onPressed,
-      trailing: const Icon(LucideIcons.arrowUpRight, size: 14),
-      child: Text('Open in ${editor.label}'),
-    );
-
-    if (onPressed != null) return button;
-
-    // A disabled `ShadButton` puts its content behind an `AbsorbPointer`, which
-    // eats the hover `ShadTooltip` listens for. The detector has to sit outside
-    // it, or the one tooltip worth reading never opens.
-    return ShadTooltip(
-      builder: (context) => const Text('Waiting for your project to start'),
-      child: ShadGestureDetector(child: button),
-    );
-  }
-}
-
-/// The compact toolbar's single "Open in…" button: the same editors, in a menu.
-class _OpenInMenu extends StatefulWidget {
-  const _OpenInMenu({required this.editors, required this.canOpen});
-
-  final ExternalEditorsView editors;
-  final bool canOpen;
-
-  @override
-  State<_OpenInMenu> createState() => _OpenInMenuState();
-}
-
-class _OpenInMenuState extends State<_OpenInMenu> {
-  final _popover = ShadPopoverController();
-
-  @override
-  void dispose() {
-    _popover.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canOpen = widget.canOpen;
-    final button = ShadButton.ghost(
-      height: kToolbarIconButtonSize,
-      size: ShadButtonSize.sm,
-      enabled: canOpen,
-      onPressed: canOpen ? _popover.toggle : null,
-      trailing: const Icon(LucideIcons.chevronDown, size: 14),
-      child: const Text('Open in…'),
-    );
-
-    return ShadPopover(
-      controller: _popover,
-      padding: const EdgeInsets.all(4),
-      popover: (context) => SizedBox(
-        width: 200,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final editor in widget.editors.editors)
-              MenuItemTile(
-                icon: LucideIcons.arrowUpRight,
-                label: editor.label,
-                onTap: () {
-                  _popover.hide();
-                  unawaited(widget.editors.open(editor));
-                },
-              ),
-          ],
-        ),
-      ),
-      child: canOpen
-          ? button
-          : ShadTooltip(
-              builder: (context) =>
-                  const Text('Waiting for your project to start'),
-              child: ShadGestureDetector(child: button),
-            ),
     );
   }
 }

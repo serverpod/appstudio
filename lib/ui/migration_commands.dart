@@ -1,10 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../runner/runner_actions_view.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/dialog_body.dart';
 
 /// The Server menu's migration commands: what runs, what is asked, and what
 /// is reported. They live in the menu bar rather than in any pane, so they
@@ -114,13 +113,17 @@ void _toast(
   String message, {
   bool destructive = false,
 }) {
-  final toaster = ShadToaster.maybeOf(context);
+  final toaster = UnaToaster.maybeOf(context);
   if (toaster == null) return;
   final description = message.trim().isEmpty ? null : Text(message.trim());
   toaster.show(
-    destructive
-        ? ShadToast.destructive(title: Text(title), description: description)
-        : ShadToast(title: Text(title), description: description),
+    UnaToast(
+      variant: destructive
+          ? UnaToastVariant.destructive
+          : UnaToastVariant.neutral,
+      title: Text(title),
+      description: description,
+    ),
   );
 }
 
@@ -141,34 +144,31 @@ class ForceMigrationDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    return ShadDialog.alert(
+    final theme = UnaTheme.of(context);
+    return UnaDialog.alert(
       title: Text('Create the $kind anyway?'),
       description: const Text(
         'The migration was not created because of the warnings below. '
         'Creating it anyway may lose data when it is applied.',
       ),
       actions: [
-        ShadButton.outline(
+        UnaButton.outline(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
-        ShadButton.destructive(
+        UnaButton.destructive(
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Create anyway'),
         ),
       ],
-      child: DialogBody(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 240),
-          child: SingleChildScrollView(
-            child: SelectableText(
-              message.trim(),
-              style: theme.textTheme.muted.copyWith(
-                fontFamily: kMonoFont,
-                fontSize: 12,
-              ),
-            ),
+      // The dialog scrolls as a whole when the warning is long, so the
+      // buttons stay in reach in a short window.
+      child: UnaSelectionArea(
+        child: Text(
+          message.trim(),
+          style: theme.textTheme.muted.copyWith(
+            fontFamily: kMonoFont,
+            fontSize: 12,
           ),
         ),
       ),

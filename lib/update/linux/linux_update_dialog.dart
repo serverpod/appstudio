@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../platform/linux/app_version.dart';
 import '../../widgets/determinate_progress.dart';
-import '../../widgets/dialog_body.dart';
 import '../../widgets/error_banner.dart';
 import 'appcast.dart';
 import 'update_signals.dart';
@@ -165,36 +164,37 @@ class _LinuxUpdateDialogState extends State<LinuxUpdateDialog> {
 
   @override
   Widget build(BuildContext context) => switch (_phase) {
-    _Phase.checking => ShadDialog.alert(
+    _Phase.checking => UnaDialog.alert(
       title: const Text('Checking for updates…'),
       actions: [
-        ShadButton.outline(onPressed: _close, child: const Text('Cancel')),
+        UnaButton.outline(onPressed: _close, child: const Text('Cancel')),
       ],
-      child: const DialogBody(child: DeterminateProgress(fraction: null)),
+      child: const DeterminateProgress(fraction: null),
     ),
-    _Phase.upToDate => ShadDialog.alert(
+    _Phase.upToDate => UnaDialog.alert(
       title: const Text("You're up to date"),
       description: Text(
         'App Studio ${widget.current.version} is the newest version.',
       ),
-      actions: [ShadButton(onPressed: _close, child: const Text('OK'))],
-      child: const DialogBody(),
+      actions: [UnaButton(onPressed: _close, child: const Text('OK'))],
     ),
-    _Phase.checkFailed => ShadDialog.alert(
+    _Phase.checkFailed => UnaDialog.alert(
       title: const Text('Could not check for updates'),
-      actions: [ShadButton(onPressed: _close, child: const Text('OK'))],
-      child: DialogBody(child: ErrorBanner(message: _error ?? '')),
+      actions: [UnaButton(onPressed: _close, child: const Text('OK'))],
+      child: ErrorBanner(message: _error ?? ''),
     ),
-    _Phase.available => ShadDialog.alert(
+    _Phase.available => UnaDialog.alert(
       title: Text('App Studio $_newVersion is available'),
       description: Text(
         'You have $_currentVersion. Installing restarts App Studio, which '
         'stops the server if it is running.',
       ),
-      actionsMainAxisSize: MainAxisSize.max,
-      actionsMainAxisAlignment: widget.onSkip == null
-          ? MainAxisAlignment.end
-          : MainAxisAlignment.spaceBetween,
+      style: widget.onSkip == null
+          ? null
+          : const UnaDialogTheme(
+              actionsMainAxisSize: MainAxisSize.max,
+              actionsMainAxisAlignment: MainAxisAlignment.spaceBetween,
+            ),
       actions: [
         if (widget.onSkip != null)
           // The part that gives way when the row is short of room, rather
@@ -203,27 +203,26 @@ class _LinuxUpdateDialogState extends State<LinuxUpdateDialog> {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: ShadButton.ghost(
+              child: UnaButton.ghost(
                 onPressed: _skip,
                 child: const Text('Skip This Version'),
               ),
             ),
           ),
-        Row(
+        UnaRow(
+          gap: GapSize.sm,
           mainAxisSize: MainAxisSize.min,
-          spacing: 8,
           children: [
-            ShadButton.outline(onPressed: _close, child: const Text('Later')),
-            ShadButton(
+            UnaButton.outline(onPressed: _close, child: const Text('Later')),
+            UnaButton(
               onPressed: _install,
               child: const Text('Install and Restart'),
             ),
           ],
         ),
       ],
-      child: const DialogBody(),
     ),
-    _Phase.downloading || _Phase.installing => ShadDialog.alert(
+    _Phase.downloading || _Phase.installing => UnaDialog.alert(
       title: Text(
         _phase == _Phase.downloading
             ? 'Downloading App Studio $_newVersion'
@@ -231,38 +230,35 @@ class _LinuxUpdateDialogState extends State<LinuxUpdateDialog> {
       ),
       actions: [
         // Dims rather than disappears once there is nothing left to cancel.
-        ShadButton.outline(
-          enabled: _phase == _Phase.downloading,
+        UnaButton.outline(
           onPressed: _phase == _Phase.downloading
               ? () => _cancellation?.cancel()
               : null,
           child: const Text('Cancel'),
         ),
       ],
-      child: DialogBody(
-        child: DeterminateProgress(
-          fraction: _phase == _Phase.downloading && _total > 0
-              ? _received / _total
-              : null,
-          caption: _phase == _Phase.downloading
-              ? formatTransferCaption(received: _received, total: _total)
-              : 'Checking the download and restarting…',
-          reserveCaptionLine: true,
-        ),
+      child: DeterminateProgress(
+        fraction: _phase == _Phase.downloading && _total > 0
+            ? _received / _total
+            : null,
+        caption: _phase == _Phase.downloading
+            ? formatTransferCaption(received: _received, total: _total)
+            : 'Checking the download and restarting…',
+        reserveCaptionLine: true,
       ),
     ),
-    _Phase.installedNotStarted => ShadDialog.alert(
+    _Phase.installedNotStarted => UnaDialog.alert(
       title: Text('App Studio $_newVersion is installed'),
-      actions: [ShadButton(onPressed: _close, child: const Text('OK'))],
-      child: DialogBody(child: ErrorBanner(message: _error ?? '')),
+      actions: [UnaButton(onPressed: _close, child: const Text('OK'))],
+      child: ErrorBanner(message: _error ?? ''),
     ),
-    _Phase.failed => ShadDialog.alert(
+    _Phase.failed => UnaDialog.alert(
       title: const Text('Could not update App Studio'),
       actions: [
-        ShadButton.outline(onPressed: _close, child: const Text('Close')),
-        ShadButton(onPressed: _install, child: const Text('Try Again')),
+        UnaButton.outline(onPressed: _close, child: const Text('Close')),
+        UnaButton(onPressed: _install, child: const Text('Try Again')),
       ],
-      child: DialogBody(child: ErrorBanner(message: _error ?? '')),
+      child: ErrorBanner(message: _error ?? ''),
     ),
   };
 }

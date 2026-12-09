@@ -1,12 +1,12 @@
 import 'package:appstudio/process/project_creator.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/widgets/error_banner.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../../widgetbook/fakes/project.dart';
+import '../support/una_test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,10 +45,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
-          body: SizedBox(
+      testApp(
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
             width: 460,
             child: Column(
               children: [
@@ -57,7 +57,7 @@ void main() {
                   log: withLog ? crash.log : null,
                   fullLog: withLog ? crash.output : null,
                 ),
-                const ShadInput(),
+                const UnaTextField(),
               ],
             ),
           ),
@@ -92,7 +92,7 @@ void main() {
 
   Finder copyButton() => find.byWidgetPredicate(
         (w) =>
-            w is ShadIconButton && w.semanticLabel == 'Copy error and output',
+            w is UnaIconButton && w.semanticLabel == 'Copy error and output',
       );
 
   /// Taps the log, which is what a user does before dragging a selection,
@@ -106,7 +106,7 @@ void main() {
     await tester.pump();
     final focused = FocusManager.instance.primaryFocus?.context;
     expect(
-      focused?.findAncestorWidgetOfExactType<SelectionArea>(),
+      focused?.findAncestorWidgetOfExactType<UnaSelectionArea>(),
       isNotNull,
       reason: 'the banner should hold focus',
     );
@@ -141,7 +141,7 @@ void main() {
     );
     // The full output, not the part the pane shows.
     expect(copied.single, contains('Yikes!'));
-    expect(find.byIcon(LucideIcons.check), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsRegular.check), findsOneWidget);
   });
 
   testWidgets('a banner with no log has no copy button', (tester) async {
@@ -149,7 +149,7 @@ void main() {
 
     expect(copyButton(), findsNothing);
     // Still selectable.
-    expect(find.byType(SelectionArea), findsOneWidget);
+    expect(find.byType(UnaSelectionArea), findsOneWidget);
   });
 
   testWidgets('the log pane stays capped and scrolls', (tester) async {
@@ -200,7 +200,7 @@ void main() {
       }
 
       expect(
-        (await tab())?.findAncestorWidgetOfExactType<ShadIconButton>(),
+        (await tab())?.findAncestorWidgetOfExactType<UnaIconButton>(),
         isNotNull,
       );
       expect(

@@ -10,21 +10,29 @@ import 'package:webview_cef/webview_cef.dart';
 /// effect: the preview stayed blank until a hot restart reloaded the page.
 void main() {
   group('previewInitialSurfaceSize', () {
-    test('a phone preview is created at its viewport', () {
+    test('a device preview is created at its viewport', () {
       expect(
-        previewInitialSurfaceSize(PreviewViewMode.phonePortrait),
+        previewInitialSurfaceSize(PreviewView.phonePortrait),
         const Size(390, 844),
       );
       expect(
-        previewInitialSurfaceSize(PreviewViewMode.phoneLandscape),
+        previewInitialSurfaceSize(
+          const PreviewView(PreviewDevice.phone, PreviewOrientation.landscape),
+        ),
         const Size(844, 390),
+      );
+      expect(
+        previewInitialSurfaceSize(
+          const PreviewView(PreviewDevice.tablet, PreviewOrientation.portrait),
+        ),
+        const Size(820, 1180),
       );
     });
 
     test('the pane\'s size is not a phone\'s', () {
       expect(
         previewInitialSurfaceSize(
-          PreviewViewMode.phonePortrait,
+          PreviewView.phonePortrait,
           available: const Size(1200, 700),
         ),
         const Size(390, 844),
@@ -34,7 +42,7 @@ void main() {
     test('a desktop preview takes the room the pane has', () {
       expect(
         previewInitialSurfaceSize(
-          PreviewViewMode.desktop,
+          PreviewView.desktop,
           available: const Size(1200, 700),
         ),
         const Size(1200, 700),
@@ -46,7 +54,7 @@ void main() {
       for (final available in [null, Size.zero, const Size(1200, -40)]) {
         expect(
           previewInitialSurfaceSize(
-            PreviewViewMode.desktop,
+            PreviewView.desktop,
             available: available,
           ),
           previewDesktopFallbackViewport,

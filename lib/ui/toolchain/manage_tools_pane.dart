@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../theme/app_theme.dart';
 import '../../toolchain/install_progress.dart';
@@ -63,7 +63,7 @@ class _ManageToolsPaneState extends State<ManageToolsPane> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final toolchains = widget.toolchains;
     final inventory = toolchains.inventory;
     final missing = inventory.missingRequired;
@@ -71,69 +71,71 @@ class _ManageToolsPaneState extends State<ManageToolsPane> {
     final pathLines = toolchains.manualPathLines;
 
     return SingleChildScrollView(
-      child: Column(
+      child: UnaColumn(
+        gap: GapSize.md,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             'App Studio uses these tools to create and run Serverpod projects.',
             style: theme.textTheme.muted,
           ),
-          const ShadGap(3),
-          if (toolchains.installError case final error?) ...[
+          if (toolchains.installError case final error?)
             ErrorBanner(
               message: error,
               log: toolchains.installErrorLog,
               fullLog: toolchains.installErrorOutput,
-            ),
-            const ShadGap(3),
-          ] else if (missing.isNotEmpty &&
+            )
+          else if (missing.isNotEmpty &&
               manual.isEmpty &&
-              !toolchains.isInstalling) ...[
+              !toolchains.isInstalling)
             ErrorBanner(message: _missingMessage(missing)),
-            const ShadGap(3),
-          ],
           if (toolchains.progress case final progress?
-              when toolchains.isInstalling) ...[
+              when toolchains.isInstalling)
             _InstallBanner(
               progress: progress,
               onCancel: toolchains.cancelInstall,
             ),
-            const ShadGap(3),
-          ],
           SettingsTable(
             rows: [
               for (final id in ToolId.values)
                 if (inventory[id] case final status?) _rowFor(theme, status),
             ],
           ),
-          if (inventory.longPathsDisabled) ...[
-            const ShadGap(3),
+          if (inventory.longPathsDisabled)
             Text(kLongPathsWarning, style: theme.textTheme.muted),
-          ],
-          for (final status in manual) ...[
-            const ShadGap(3),
-            ErrorBanner(message: manualUpdateMessage(status)),
-            if (manualCommandFor(status) case final command?) ...[
-              const ShadGap(2),
-              CommandBlock(command: command),
-            ],
-          ],
-          if (pathLines.isNotEmpty) ...[
-            const ShadGap(3),
-            Text(
-              'Add to your shell configuration',
-              style: theme.textTheme.small.semibold,
+          for (final status in manual)
+            UnaColumn(
+              gap: GapSize.sm,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ErrorBanner(message: manualUpdateMessage(status)),
+                if (manualCommandFor(status) case final command?)
+                  CommandBlock(command: command),
+              ],
             ),
-            const ShadGap(1),
-            Text(
-              'App Studio cannot edit this shell\'s configuration. Add these '
-              'lines yourself so your terminal and external AI agents can '
-              'find the tools:',
-              style: theme.textTheme.muted,
+          if (pathLines.isNotEmpty)
+            UnaColumn(
+              gap: GapSize.xs,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Add to your shell configuration',
+                  style: theme.textTheme.small.copyWith(
+                    color: theme.colorScheme.foreground,
+                  ),
+                ),
+                Text(
+                  'App Studio cannot edit this shell\'s configuration. Add '
+                  'these lines yourself so your terminal and external AI '
+                  'agents can find the tools:',
+                  style: theme.textTheme.muted,
+                ),
+                const Gap.xs(),
+                CommandBlock(command: pathLines.join('\n')),
+              ],
             ),
-            const ShadGap(2),
-            CommandBlock(command: pathLines.join('\n')),
-          ],
         ],
       ),
     );
@@ -141,7 +143,7 @@ class _ManageToolsPaneState extends State<ManageToolsPane> {
 
   /// The version in play, then what it means: who installed a usable copy, or
   /// what it would take to get one.
-  SettingsTableRow _rowFor(ShadThemeData theme, ToolStatus status) {
+  SettingsTableRow _rowFor(UnaThemeData theme, ToolStatus status) {
     final resolved = status.resolved;
     final planned = widget.toolchains.plan[status.id]?.version;
     final rejected = status.bestRejected?.detectedVersion;
@@ -156,19 +158,17 @@ class _ManageToolsPaneState extends State<ManageToolsPane> {
               replacing: resolved == null && planned != null ? rejected : null,
             ),
       trailing: switch (resolved) {
-        // `success`/`warning` ride in the scheme's custom map; there is no
-        // shadcn token for either.
         final r? => appSuccessBadge(theme, child: Text(r.source.label)),
         null => appWarningBadge(
-            theme,
-            child: Text(switch (status.action) {
-              // Linux's system packages are manual too, but they are not
-              // there at all rather than out of date.
-              _ when status.id == ToolId.systemPackages => 'Missing',
-              ToolAction.manual || ToolAction.update => 'Update needed',
-              _ => 'Missing',
-            }),
-          ),
+          theme,
+          child: Text(switch (status.action) {
+            // Linux's system packages are manual too, but they are not
+            // there at all rather than out of date.
+            _ when status.id == ToolId.systemPackages => 'Missing',
+            ToolAction.manual || ToolAction.update => 'Update needed',
+            _ => 'Missing',
+          }),
+        ),
       },
     );
   }
@@ -188,18 +188,11 @@ class _InstallBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
-
-    return ShadCard(
-      backgroundColor: scheme.muted,
+    return UnaCard(
       title: Text(progress.statusLabel),
-      // A card title defaults to `h3`, which is a headline role and so is set
-      // in Inter Black — far too loud for a progress banner inside a pane.
-      // This one is a label for the bar underneath it.
-      titleStyle: theme.textTheme.large,
-      action: ShadButton.ghost(
-        enabled: !progress.isDone,
+      // Dims rather than goes once there is nothing left to stop.
+      action: UnaButton.ghost(
+        size: UnaButtonSize.sm,
         onPressed: progress.isDone ? null : onCancel,
         child: const Text('Cancel'),
       ),

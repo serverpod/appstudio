@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../session/recent_projects_view.dart';
 import '../theme/app_theme.dart';
+import '../widgets/list_row_icon.dart';
 import 'landing_scaffold.dart';
 
 /// Most recent projects offered on the start page.
@@ -12,11 +13,15 @@ import 'landing_scaffold.dart';
 /// guard rather than the rule — the list is a shortcut, not a history.
 const _kMaxRecentsShown = 5;
 
-/// Landing screen shown once the toolchain is in place and no project is open.
-///
-/// The branded backdrop lives in [LandingScaffold] because first-run setup shows
-/// the same one, and so does the fixed dark theme this screen is drawn in —
-/// there is nothing here that reads the system brightness.
+/// Width of the start page's left column: the two ways in.
+const _kActionsColumnWidth = 200.0;
+
+/// The window shown once the toolchain is in place and no project is open: a
+/// small one, like a welcome window, on the brand picture. The logo and what
+/// App Studio is for across the top in white, then the two ways in — white
+/// buttons — on the left and the recent projects on the right: an opaque
+/// white card in the light theme whatever the app's, filling the window's
+/// height and level with the first button.
 class StartPage extends StatelessWidget {
   const StartPage({
     super.key,
@@ -29,62 +34,82 @@ class StartPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LandingScaffold(
-      child: _StartPageContent(session: session, onNewProject: onNewProject),
-    );
-  }
-}
-
-class _StartPageContent extends StatelessWidget {
-  const _StartPageContent({required this.session, required this.onNewProject});
-
-  final RecentProjectsView session;
-  final VoidCallback onNewProject;
-
-  @override
-  Widget build(BuildContext context) {
+    final theme = UnaTheme.of(context);
+    final layout = theme.layoutTheme;
     final recents = session.recents.take(_kMaxRecentsShown).toList();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(32, 32, 32, 40),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final margin = layout.gap(GapSize.xl);
+    return LandingScaffold(
+      brand: true,
+      // Less room over the logo than the page's usual margin: the window's
+      // title bar is right above it.
+      padding: EdgeInsets.fromLTRB(
+        margin,
+        layout.gap(GapSize.lg),
+        margin,
+        margin,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
+              const ServerpodLogo(onDark: true),
+              const Gap.md(),
               Expanded(
-                // The hero is centred in whatever the recents list leaves, and
-                // scrolls rather than overflowing if that is nothing: five
-                // recents at the minimum window size clears by about 30px, and
-                // a `session.error` above the buttons can eat that.
-                child: Center(
-                  child: SingleChildScrollView(
-                    child: _Hero(
-                      error: session.error,
-                      onNewProject: onNewProject,
-                      onOpenProject: session.openProjectPicker,
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Build a full-stack app',
+                    key: const ValueKey('start-headline'),
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.h4.copyWith(
+                      color: kOnLandingBackground,
                     ),
                   ),
                 ),
               ),
-              if (recents.isNotEmpty)
-                _RecentProjects(
-                  recents: recents,
-                  onOpen: session.openPath,
-                  onClear: session.clearRecents,
-                ),
             ],
           ),
-        ),
+          const Gap.xl(),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: _kActionsColumnWidth,
+                  child: _Actions(
+                    error: session.error,
+                    onNewProject: onNewProject,
+                    onOpenProject: session.openProjectPicker,
+                  ),
+                ),
+                const Gap.lg(),
+                Expanded(
+                  // The light theme in dark mode too: a white card on the
+                  // picture, like the buttons beside it.
+                  child: UnaTheme(
+                    data: buildLightTheme(),
+                    child: _RecentProjects(
+                      recents: recents,
+                      onOpen: session.openPath,
+                      onClear: session.clearRecents,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Title, subtitle and the two things that can be done from here.
-class _Hero extends StatelessWidget {
-  const _Hero({
+/// The two things that can be done from here, from the top of their column.
+class _Actions extends StatelessWidget {
+  const _Actions({
     required this.error,
     required this.onNewProject,
     required this.onOpenProject,
@@ -94,120 +119,52 @@ class _Hero extends StatelessWidget {
   final VoidCallback onNewProject;
   final VoidCallback onOpenProject;
 
+  /// Both filled white on the picture, in its deep indigo.
+  static const _white = UnaButtonTheme(
+    backgroundColor: kOnLandingBackground,
+    hoverBackgroundColor: Color(0xFFE6EAF5),
+    pressedBackgroundColor: Color(0xFFD5DBEE),
+    foregroundColor: kLandingBackgroundInk,
+    hoverForegroundColor: kLandingBackgroundInk,
+    pressedForegroundColor: kLandingBackgroundInk,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
-    final textTheme = theme.textTheme;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    return UnaColumn(
+      gap: GapSize.sm,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Build your full-stack app',
-          textAlign: TextAlign.center,
-          style: textTheme.h1Large.copyWith(color: scheme.foreground),
+        UnaButton(
+          key: const ValueKey('new-project'),
+          style: _white,
+          onPressed: onNewProject,
+          leading: const PhosphorIcon(PhosphorIconsRegular.plus),
+          child: const Text('New Project'),
         ),
-        const SizedBox(height: 14),
-        Text(
-          'Create a new project or pick up where you left off.',
-          textAlign: TextAlign.center,
-          style: textTheme.lead.copyWith(color: scheme.mutedForeground),
+        UnaButton(
+          key: const ValueKey('open-project'),
+          style: _white,
+          onPressed: onOpenProject,
+          leading: const PhosphorIcon(PhosphorIconsRegular.folderOpen),
+          child: const Text('Open Project'),
         ),
-        if (error != null) ...[
-          const SizedBox(height: 20),
+        if (error case final error?)
           Text(
-            error!,
-            textAlign: TextAlign.center,
-            style: textTheme.muted.copyWith(color: scheme.destructive),
+            error,
+            // On the picture, where the theme's red would be too dark.
+            style: UnaTheme.of(
+              context,
+            ).textTheme.muted.copyWith(color: const Color(0xFFFFB4AB)),
           ),
-        ],
-        const SizedBox(height: 36),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _PrimaryAction(
-              onPressed: onNewProject,
-              icon: LucideIcons.plus,
-              label: 'New Project',
-            ),
-            const SizedBox(width: 16),
-            _PrimaryAction(
-              onPressed: onOpenProject,
-              icon: LucideIcons.arrowUpRight,
-              label: 'Open Project',
-            ),
-          ],
-        ),
       ],
     );
   }
 }
 
-/// One of the two headline actions, inset in its own pane of glass — the
-/// Serverpod design system's hero action: an `action`-blue button in a frosted
-/// frame.
-///
-/// The card is what makes a button this large sit on the backdrop instead of
-/// floating over it; both are built here so the pair cannot drift apart in
-/// size the way two separately styled buttons would. They are the same colour
-/// on purpose — creating and opening are the two ways in, not a choice with a
-/// recommended answer — and the design system says a row of hero buttons is
-/// all one colour anyway.
-class _PrimaryAction extends StatelessWidget {
-  const _PrimaryAction({
-    required this.onPressed,
-    required this.icon,
-    required this.label,
-  });
-
-  final VoidCallback onPressed;
-  final IconData icon;
-  final String label;
-
-  static const _cardPadding = 8.0;
-  static const _buttonHeight = 52.0;
-
-  /// Width comes from the label plus this, never from a fixed number: a button
-  /// pinned wide enough for these two labels today clips the moment either one
-  /// changes or the text scales.
-  static const _buttonPadding = EdgeInsets.symmetric(horizontal: 28);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-
-    return ShadCard(
-      padding: const EdgeInsets.all(_cardPadding),
-      radius: concentricRadius(theme.radius, _cardPadding),
-      backgroundColor: kLandingActionFrameSurface,
-      border: ShadBorder.all(
-        color: kLandingActionFrameBorder,
-        width: kDividerWidth,
-      ),
-      child: ShadButton(
-        onPressed: onPressed,
-        hoverBackgroundColor: kLandingActionHoverColor,
-        size: ShadButtonSize.lg,
-        height: _buttonHeight,
-        padding: _buttonPadding,
-        leading: Icon(icon, size: 18),
-        textStyle: theme.textTheme.large.copyWith(
-          color: theme.colorScheme.primaryForeground,
-        ),
-        child: Text(label),
-      ),
-    );
-  }
-}
-
-/// The recent projects list, anchored to the bottom of the screen.
-///
-/// The heading and its Clear action sit above the panel rather than on it, so
-/// they are the one piece of text here with nothing but the backdrop behind
-/// them. Both are set in full white rather than the muted grade a label this
-/// quiet would normally take, because they have no glass under them to lift
-/// them off the gradient.
+/// The recent projects in a card that fills the height it is given, with a
+/// way to clear them at its foot — or, with none, an empty state in the same
+/// card.
 class _RecentProjects extends StatelessWidget {
   const _RecentProjects({
     required this.recents,
@@ -219,181 +176,62 @@ class _RecentProjects extends StatelessWidget {
   final ValueChanged<String> onOpen;
   final VoidCallback onClear;
 
-  static const _headingInset = 8.0;
-
-  /// Row divider, drawn in the panel's own edge colour so a rule between two
-  /// rows and the panel's outline are the same line rather than two weights.
-  static const _separator = ShadSeparator.horizontal(
-    thickness: kDividerWidth,
-    margin: EdgeInsets.zero,
-    color: kLandingPanelBorder,
+  /// Opaque white and unblurred: the light theme's card is see-through, and
+  /// the picture showing through it read as grey.
+  static const _card = UnaCardTheme(
+    backgroundColor: Color(0xFFFFFFFF),
+    blur: 0,
   );
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
-    final textTheme = theme.textTheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          // Left inset matches the Clear button's own horizontal padding, so
-          // the heading and the action are optically inset by the same amount
-          // over the panel's corners.
-          padding: const EdgeInsets.fromLTRB(_headingInset, 0, 0, 6),
-          child: Row(
-            children: [
-              Text(
-                'RECENT PROJECTS',
-                style: textTheme.small
-                    .copyWith(
-                      color: scheme.foreground,
-                      fontSize: 11,
-                      letterSpacing: 0.8,
-                    )
-                    .semibold,
-              ),
-              const Spacer(),
-              ShadButton.ghost(
+    if (recents.isEmpty) {
+      return const UnaCard(
+        key: ValueKey('recent-projects'),
+        style: _card,
+        child: UnaEmpty(
+          icon: PhosphorIcon(PhosphorIconsRegular.clockCounterClockwise),
+          title: Text('No recent projects'),
+          description: Text('Projects you create or open show up here.'),
+        ),
+      );
+    }
+    return UnaCard(
+      key: const ValueKey('recent-projects'),
+      style: _card.copyWith(padding: EdgeInsets.zero),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ListView.separated(
+              itemCount: recents.length,
+              separatorBuilder: (_, _) =>
+                  const UnaDivider(margin: EdgeInsets.zero),
+              itemBuilder: (context, index) {
+                final path = recents[index];
+                return UnaListTile(
+                  leading: const ListRowIcon(PhosphorIconsRegular.folder),
+                  title: Text(p.basename(path)),
+                  subtitle: Text(path),
+                  onTap: () => onOpen(path),
+                );
+              },
+            ),
+          ),
+          const UnaDivider(margin: EdgeInsets.zero),
+          UnaPadding.symmetric(
+            horizontal: 3,
+            vertical: 1,
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: UnaButton.link(
+                size: UnaButtonSize.sm,
                 onPressed: onClear,
-                size: ShadButtonSize.sm,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: _headingInset,
-                ),
-                foregroundColor: scheme.foreground,
-                hoverForegroundColor: scheme.foreground,
-                textStyle: textTheme.small.copyWith(fontSize: 12).medium,
-                child: const Text('Clear recents'),
+                child: const Text('Clear Recent Projects'),
               ),
-            ],
-          ),
-        ),
-        ShadCard(
-          padding: EdgeInsets.zero,
-          backgroundColor: kLandingPanelSurface,
-          border: ShadBorder.all(
-            color: kLandingPanelBorder,
-            width: kDividerWidth,
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < recents.length; i++) ...[
-                if (i > 0) _separator,
-                _RecentProjectTile(
-                  path: recents[i],
-                  onTap: () => onOpen(recents[i]),
-                  isFirst: i == 0,
-                  isLast: i == recents.length - 1,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RecentProjectTile extends StatefulWidget {
-  const _RecentProjectTile({
-    required this.path,
-    required this.onTap,
-    required this.isFirst,
-    required this.isLast,
-  });
-
-  final String path;
-  final VoidCallback onTap;
-
-  /// Which corners to round, so a hover fill cannot square off the panel it
-  /// sits inside.
-  final bool isFirst;
-  final bool isLast;
-
-  @override
-  State<_RecentProjectTile> createState() => _RecentProjectTileState();
-}
-
-class _RecentProjectTileState extends State<_RecentProjectTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
-    final textTheme = theme.textTheme;
-    final radius = theme.radii.lg;
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: _hovered ? scheme.accent : Colors.transparent,
-            borderRadius: BorderRadius.only(
-              topLeft: widget.isFirst ? radius.topLeft : Radius.zero,
-              topRight: widget.isFirst ? radius.topRight : Radius.zero,
-              bottomLeft: widget.isLast ? radius.bottomLeft : Radius.zero,
-              bottomRight: widget.isLast ? radius.bottomRight : Radius.zero,
             ),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: scheme.card,
-                    borderRadius: theme.radii.md,
-                    border: Border.all(color: scheme.border),
-                  ),
-                  child: Icon(
-                    LucideIcons.folder,
-                    size: 16,
-                    color: scheme.mutedForeground,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        p.basename(widget.path),
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.small
-                            .copyWith(color: scheme.foreground)
-                            .semibold,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        widget.path,
-                        overflow: TextOverflow.ellipsis,
-                        // Coloured explicitly, like every other string here.
-                        // A role with no colour of its own falls through to
-                        // the `DefaultTextStyle` that `ShadApp` set from the
-                        // *app* theme, which is the one thing on this screen
-                        // that still follows the system's light/dark setting —
-                        // so the path, alone, went black in light mode.
-                        style: textTheme.muted.copyWith(
-                          fontSize: 12,
-                          color: kLandingSubduedForeground,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        ],
       ),
     );
   }

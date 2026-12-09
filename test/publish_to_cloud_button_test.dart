@@ -1,29 +1,34 @@
 import 'package:appstudio/cloud/cloud_publish.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/publish_to_cloud_button.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:xterm/xterm.dart';
 
 import '../widgetbook/fakes/cloud.dart';
+import 'support/una_test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Future<void> pumpButton(
     WidgetTester tester,
-    FakeCloudPublisher publisher,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    FakeCloudPublisher publisher, {
+    Size window = const Size(1280, 900),
+  }) async {
+    tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
-          body: Center(child: PublishToCloudButton(publisher: publisher)),
+      testApp(
+        UnaScaffold(
+          body: Center(
+            child: SizedBox(
+              width: 400,
+              child: Align(child: PublishToCloudButton(publisher: publisher)),
+            ),
+          ),
         ),
       ),
     );
@@ -47,10 +52,51 @@ void main() {
     expect(find.byType(TerminalView), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
     // Alert variant: no close X.
-    expect(find.byIcon(LucideIcons.x), findsNothing);
+    expect(find.byIcon(PhosphorIconsRegular.x), findsNothing);
   });
 
-  testWidgets('Cancel asks first, and only Stop cancels', (tester) async {
+  testWidgets('a row as wide as it is given: a cloud, the label, a caret', (
+    tester,
+  ) async {
+    await pumpButton(tester, FakeCloudPublisher());
+    expect(find.byIcon(PhosphorIconsRegular.cloudArrowUp), findsOneWidget);
+    expect(find.byType(UnaListTile), findsOneWidget);
+    expect(tester.getSize(find.byType(PublishToCloudButton)).width, 400);
+  });
+
+  for (final (name, window) in [
+    ('an 800×800 window', const Size(800, 800)),
+    ('a landscape 900×860 window', const Size(900, 860)),
+    ('a short 800×560 window', const Size(800, 560)),
+  ]) {
+    testWidgets('the dialog fits $name, failed banner and all', (tester) async {
+      final run = FakeCloudPublishRun.running();
+      await pumpButton(tester, FakeCloudPublisher(run), window: window);
+      await open(tester);
+      run.finish(CloudPublishPhase.failed, code: 1);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      // Everything from the title to the buttons is on screen, the terminal
+      // between them.
+      final screen = Offset.zero & window;
+      final title = tester.getRect(find.text('Publish to Serverpod Cloud'));
+      final terminal = tester.getRect(find.byType(TerminalView));
+      final action = tester.getRect(find.text('Try again'));
+      expect(title.top, greaterThanOrEqualTo(0));
+      expect(screen.contains(terminal.topLeft), isTrue);
+      expect(terminal.bottom, lessThan(action.top));
+      expect(action.bottom, lessThanOrEqualTo(window.height));
+      expect(terminal.height, greaterThan(100));
+      // 80 columns of the mono font, which the CLI lays its prompts out for.
+      expect(terminal.width, greaterThan(80 * 7.5));
+      expect(find.text('Try again'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Cancel asks first, and Stop cancels and closes the dialog', (
+    tester,
+  ) async {
     final run = FakeCloudPublishRun.running();
     await pumpButton(tester, FakeCloudPublisher(run));
     await open(tester);
@@ -68,9 +114,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Stop'));
     await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
     expect(run.cancels, 1);
-    expect(find.text('Publishing cancelled'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.byType(PublishToCloudDialog), findsNothing);
+    expect(find.text('Publishing cancelled'), findsNothing);
+  });
+
+  testWidgets('Stop closes the dialog while the run is still stopping', (
+    tester,
+  ) async {
+    // A real run stays "cancelling" for up to the grace period: the dialog
+    // must still close once the user has said Stop.
+    final run = _SlowCancelRun();
+    await pumpButton(tester, FakeCloudPublisher(run));
+    await open(tester);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Stop'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    expect(run.phase, CloudPublishPhase.cancelling);
+    expect(find.byType(PublishToCloudDialog), findsNothing);
   });
 
   testWidgets('the barrier and the back gesture do not close a running '
@@ -202,4 +266,16 @@ void main() {
       expect(sent, ['\x03']);
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
+}
+
+/// A run whose cancel takes a while, as a real CLI's does.
+class _SlowCancelRun extends FakeCloudPublishRun {
+  _SlowCancelRun() : super(phase: CloudPublishPhase.running);
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    phase = CloudPublishPhase.cancelling;
+    notifyListeners();
+  }
 }

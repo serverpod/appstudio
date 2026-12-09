@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../process/database_repair_view.dart';
 import '../widgets/app_dialog.dart';
-import '../widgets/dialog_body.dart';
 
 /// Asks, then resets the project's damaged local database
 /// ([DatabaseRepairView.resetDatabase]). Nothing is deleted on a cancel.
@@ -29,7 +28,7 @@ class ResetDatabaseDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ShadDialog.alert(
+    return UnaDialog.alert(
       title: const Text('Reset the local database?'),
       description: const Text(
         '$kDatabaseDamagedExplanation\n\n'
@@ -38,16 +37,15 @@ class ResetDatabaseDialog extends StatelessWidget {
         'not changed.',
       ),
       actions: [
-        ShadButton.outline(
+        UnaButton.outline(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
-        ShadButton.destructive(
+        UnaButton.destructive(
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Reset Database'),
         ),
       ],
-      child: const DialogBody(),
     );
   }
 }

@@ -1,10 +1,11 @@
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/toolchain/tool_status.dart';
 import 'package:appstudio/ui/uninstall/uninstall_confirm_dialog.dart';
 import 'package:appstudio/uninstall/uninstall_result.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../support/una_test_app.dart';
 
 void main() {
   group('effectiveUninstallSelection', () {
@@ -41,9 +42,8 @@ void main() {
     ) async {
       final outcome = _Outcome();
       await tester.pumpWidget(
-        ShadApp(
-          theme: buildLightTheme(),
-          home: Builder(
+        testApp(
+          Builder(
             builder: (context) {
               WidgetsBinding.instance.addPostFrameCallback((_) async {
                 outcome.choice = await showUninstallConfirmDialog(
@@ -63,10 +63,10 @@ void main() {
     Future<void> settle(WidgetTester tester) =>
         tester.pump(const Duration(milliseconds: 400));
 
-    ShadCheckbox checkbox(WidgetTester tester, String label) =>
-        tester.widget<ShadCheckbox>(find.ancestor(
+    UnaCheckbox checkbox(WidgetTester tester, String label) =>
+        tester.widget<UnaCheckbox>(find.ancestor(
           of: find.text(label),
-          matching: find.byType(ShadCheckbox),
+          matching: find.byType(UnaCheckbox),
         ));
 
     testWidgets('prefills every tool App Studio installed', (tester) async {

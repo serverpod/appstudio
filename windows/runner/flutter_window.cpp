@@ -9,18 +9,17 @@
 #include <string>
 
 #include "flutter/generated_plugin_registrant.h"
-#include "compact_window.h"
+#include "app_window.h"
 #include "toast_notifications.h"
 #include "winsparkle_updater.h"
 
 namespace {
 
-// App Studio's smallest window, as a client area in logical pixels:
-// kMinAppWindowSize in widgetbook/host.dart. macOS keeps 720 high
-// (MainFlutterWindow.swift); 600 fits a 1920x1080 screen at 150% and a
-// 1366x768 one at 100%, taskbar included.
-constexpr int kMinClientWidth = 670;
-constexpr int kMinClientHeight = 600;
+// The window's minimum until Dart lays it out (app_window.cpp), as a client
+// area in logical pixels: kStartWindowMinSize in
+// lib/preview/project_window_geometry.dart.
+constexpr int kMinClientWidth = 640;
+constexpr int kMinClientHeight = 440;
 
 // The window size, frame included, whose client area is |width| x |height|
 // logical pixels at |dpi|.
@@ -73,7 +72,7 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   notifications_ = std::make_unique<ToastNotifications>(
       flutter_controller_->engine()->messenger(), GetHandle());
-  compact_window_ = std::make_unique<CompactWindow>(
+  app_window_ = std::make_unique<AppWindow>(
       flutter_controller_->engine()->messenger(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -95,7 +94,7 @@ void FlutterWindow::OnDestroy() {
   lifecycle_channel_ = nullptr;
   updater_ = nullptr;
   notifications_ = nullptr;
-  compact_window_ = nullptr;
+  app_window_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -170,12 +169,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
-  // The compact preview's borderless frame, aspect lock and minimum size, ahead
-  // of the full window's own minimum below.
-  LRESULT compact_result = 0;
-  if (compact_window_ && compact_window_->HandleMessage(
-                             message, wparam, lparam, &compact_result)) {
-    return compact_result;
+  // The window's layout — floating or ordinary — and its minimum size, ahead
+  // of the fallback minimum below.
+  LRESULT window_result = 0;
+  if (app_window_ &&
+      app_window_->HandleMessage(message, wparam, lparam, &window_result)) {
+    return window_result;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

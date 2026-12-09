@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:webview_cef/webview_cef.dart';
 
 /// Keeps the embedded Flutter web preview in sync when panel constraints change.

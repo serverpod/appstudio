@@ -1,10 +1,11 @@
 import 'package:appstudio/process/project_ready_view.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/project_startup_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/una_test_app.dart';
 
 /// A project that is still compiling until the test says otherwise.
 class _FakeProcess extends ChangeNotifier implements ProjectReadyView {
@@ -32,10 +33,9 @@ void main() {
   /// opening a project does.
   Future<void> pumpAndOpen(WidgetTester tester, [_FakeProcess? process]) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Builder(
-          builder: (context) => TextButton(
+      testApp(
+        Builder(
+          builder: (context) => UnaButton(
             onPressed: () => maybeShowProjectStartupNotice(
               context,
               process: process ?? _FakeProcess(),
@@ -69,7 +69,7 @@ void main() {
 
   testWidgets('ticking the box then dismissing silences it', (tester) async {
     await pumpAndOpen(tester);
-    await tester.tap(find.byType(ShadCheckbox));
+    await tester.tap(find.text("Don't show this again"));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dismiss'));
     await tester.pumpAndSettle();
@@ -93,7 +93,7 @@ void main() {
   testWidgets('a self-close carries the ticked box with it', (tester) async {
     final process = _FakeProcess();
     await pumpAndOpen(tester, process);
-    await tester.tap(find.byType(ShadCheckbox));
+    await tester.tap(find.text("Don't show this again"));
     await tester.pumpAndSettle();
 
     process.markReady();
@@ -107,9 +107,8 @@ void main() {
       'up', (tester) async {
     final opened = <Uri>[];
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: ProjectStartupDialog(
+      testApp(
+        ProjectStartupDialog(
           process: _FakeProcess(),
           openLink: (url) async => opened.add(url),
         ),

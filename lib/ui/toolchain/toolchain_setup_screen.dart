@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../landing_scaffold.dart';
 import 'toolchain_notices.dart';
@@ -15,7 +15,7 @@ import 'tools_view.dart';
 /// without a Flutter SDK and the Serverpod CLI. Owning the screen means there is
 /// only ever one thing to do.
 ///
-/// The body is a spinner and nothing else; every step is a dialog over it.
+/// The body is the app's name and a spinner; every step is a dialog over it.
 class ToolchainSetupScreen extends StatefulWidget {
   const ToolchainSetupScreen({super.key, required this.toolchains});
 
@@ -55,8 +55,10 @@ class _ToolchainSetupScreenState extends State<ToolchainSetupScreen> {
       if (toolchains.needsFlutterNotice) {
         // Closes on Continue, or once Check again finds a shim — which needs
         // nothing recorded: the next probe finds it again.
-        final continued =
-            await showFlutterShimNotice(context, toolchains: toolchains);
+        final continued = await showFlutterShimNotice(
+          context,
+          toolchains: toolchains,
+        );
         if (!mounted) return;
         if (continued) await toolchains.acknowledgeFlutterNotice();
         continue;
@@ -103,11 +105,20 @@ class _ToolchainSetupScreenState extends State<ToolchainSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return const LandingScaffold(
-      // White, not a theme colour: the backdrop is a fixed brand image in both
-      // themes, and the spinner sits over its saturated middle, where
-      // `primary` (brand blue) all but disappears.
-      child: Center(child: ShadSpinner(color: Colors.white)),
+    return LandingScaffold(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const AppTitle(subtitle: 'Setting up'),
+          Expanded(
+            child: Center(
+              child: UnaSpinner(
+                color: UnaTheme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

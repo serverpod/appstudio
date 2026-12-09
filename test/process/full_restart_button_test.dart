@@ -1,10 +1,11 @@
 import 'package:appstudio/process/full_restart_view.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/full_restart_button.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../support/una_test_app.dart';
 
 /// A [FullRestartView] with no server behind it, so the button's rules can be
 /// checked without spawning a Serverpod runner.
@@ -33,23 +34,27 @@ void main() {
 
   Future<void> pumpButton(WidgetTester tester, _FakeProcess process) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(body: Center(child: FullRestartButton(process: process))),
+      testApp(
+        Center(
+          child: SizedBox(
+            width: 200,
+            child: FullRestartButton(process: process),
+          ),
+        ),
       ),
     );
     await tester.pump();
   }
 
   bool isEnabled(WidgetTester tester) =>
-      tester.widget<ShadIconButton>(find.byType(ShadIconButton)).enabled;
+      tester.widget<UnaButton>(find.byType(UnaButton)).onPressed != null;
 
   Future<void> hover(WidgetTester tester) async {
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
     addTearDown(gesture.removePointer);
     await tester.pump();
-    await gesture.moveTo(tester.getCenter(find.byType(ShadIconButton)));
+    await gesture.moveTo(tester.getCenter(find.byType(UnaButton)));
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pump();
   }
@@ -58,17 +63,10 @@ void main() {
     final process = _FakeProcess();
     await pumpButton(tester, process);
 
-    expect(find.byIcon(LucideIcons.refreshCcwDot), findsOneWidget);
-    // Icon-only, so the name has to survive as the accessibility label.
-    expect(
-      tester
-          .widget<ShadIconButton>(find.byType(ShadIconButton))
-          .semanticLabel,
-      'Full Restart',
-    );
+    expect(find.bySemanticsLabel('Full Restart'), findsOneWidget);
     expect(isEnabled(tester), isTrue);
 
-    await tester.tap(find.byType(ShadIconButton));
+    await tester.tap(find.byType(UnaButton));
     await tester.pump();
     expect(process.calls, 1);
   });
@@ -83,7 +81,7 @@ void main() {
     await pumpButton(tester, process);
 
     expect(isEnabled(tester), isTrue);
-    await tester.tap(find.byType(ShadIconButton));
+    await tester.tap(find.byType(UnaButton));
     await tester.pump();
     expect(process.calls, 1);
 
@@ -91,22 +89,23 @@ void main() {
     expect(find.text('Full restart (⇧⌘R)'), findsOneWidget);
   });
 
-  testWidgets('spins and refuses a second click while in flight', (
-    tester,
-  ) async {
+  testWidgets('is disabled, with no spinner, while in flight', (tester) async {
     final process = _FakeProcess(canRestart: false, isTransitioning: true);
     await pumpButton(tester, process);
 
-    expect(find.byType(ShadSpinner), findsOneWidget);
-    expect(find.byIcon(LucideIcons.refreshCcwDot), findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(UnaSpinner), findsNothing);
     expect(isEnabled(tester), isFalse);
 
-    await tester.tap(find.byType(ShadIconButton), warnIfMissed: false);
+    await tester.tap(find.byType(UnaButton), warnIfMissed: false);
     await tester.pump();
     expect(process.calls, 0);
 
     await hover(tester);
-    expect(find.text('Restarting the server…'), findsOneWidget);
+    expect(
+      find.textContaining('waiting for the server to finish'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('with no project it is disabled', (tester) async {
@@ -127,6 +126,6 @@ void main() {
     await tester.pump();
 
     expect(isEnabled(tester), isTrue);
-    expect(find.byType(ShadSpinner), findsNothing);
+    expect(find.byType(UnaSpinner), findsNothing);
   });
 }

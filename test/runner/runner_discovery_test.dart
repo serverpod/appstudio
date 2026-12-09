@@ -220,6 +220,64 @@ void main() {
     }, tags: 'process');
   });
 
+  group('runnerStartupError', () {
+    Future<String> serverWithLog(String contents) async {
+      final serverDir = p.join(root.path, 'demo_server');
+      final file = File(runnerLogPath(serverDir));
+      await file.parent.create(recursive: true);
+      await file.writeAsString(contents);
+      return serverDir;
+    }
+
+    test('is the last error of the run with that pid', () async {
+      final serverDir = await serverWithLog(
+        '--- serverpod runner 11 started ---\n'
+        '2026-11-25T10:00:00.000000 [ERROR] from an earlier run\n'
+        '--- serverpod runner 12 started ---\n'
+        '2026-11-26T16:20:58.530000 [INFO] Starting server in watch mode...\n'
+        '2026-11-26T16:20:58.536156 [ERROR] The api server port 8080 is in use\n'
+        'stderr: some raw pod line\n',
+      );
+
+      expect(
+        await runnerStartupError(serverDir, pid: 12),
+        'The api server port 8080 is in use',
+      );
+      // A run's errors end where the next run's marker starts.
+      expect(
+        await runnerStartupError(serverDir, pid: 11),
+        'from an earlier run',
+      );
+    });
+
+    test('is null for a run that logged no error, or never logged', () async {
+      final serverDir = await serverWithLog(
+        '--- serverpod runner 12 started ---\n'
+        '2026-11-26T16:20:58.530000 [INFO] Starting server in watch mode...\n',
+      );
+
+      expect(await runnerStartupError(serverDir, pid: 12), isNull);
+      expect(await runnerStartupError(serverDir, pid: 13), isNull);
+      expect(
+        await runnerStartupError(p.join(root.path, 'missing'), pid: 12),
+        isNull,
+      );
+    });
+
+    test('reads only the tail of a long log', () async {
+      final serverDir = await serverWithLog(
+        '${'x' * 2000}\n'
+        '--- serverpod runner 12 started ---\n'
+        '2026-11-26T16:20:58.536156 [FATAL] boom\n',
+      );
+
+      expect(
+        await runnerStartupError(serverDir, pid: 12, tailBytes: 200),
+        'boom',
+      );
+    });
+  });
+
   test('the protocol version matches the CLI this was built against', () {
     expect(kRunnerProtocolVersion, 1);
   });

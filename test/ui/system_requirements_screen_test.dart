@@ -1,12 +1,13 @@
 import 'package:appstudio/platform/system_requirements.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/system_requirements_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:appstudio/widgets/app_dialog.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../../widgetbook/fakes/project.dart';
+import '../support/una_test_app.dart';
 
 void main() {
   const title = 'App Studio is unlikely to run on this computer';
@@ -19,7 +20,7 @@ void main() {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(ShadApp(theme: buildLightTheme(), home: home));
+    await tester.pumpWidget(testApp(home));
     await tester.pumpAndSettle();
   }
 
@@ -34,9 +35,9 @@ void main() {
         tester,
         Builder(
           builder: (context) => Center(
-            child: ShadButton(
+            child: UnaButton(
               onPressed: () async => results.add(
-                await showShadDialog<bool>(
+                await showAppDialog<bool>(
                   context: context,
                   barrierDismissible: false,
                   builder: (_) => SystemRequirementsDialog(

@@ -1,20 +1,30 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import 'preview_device.dart';
 
-/// Paints the body of the generic phone around the preview: a drop shadow, a
-/// metal outer rim, a dark grey band, the black inner frame, and the side
+/// Paints the body of a generic phone or tablet around the preview: a drop
+/// shadow, a metal outer rim, a dark grey band, the black inner frame, and the
 /// buttons with a beveled edge.
 ///
-/// The body sits inside the frame box by [previewPhoneHardwareOverhang] on
-/// every side. Its geometry does not depend on orientation; only the buttons
+/// The body sits inside the frame box by the spec's overhang on every side. Its geometry does not depend on orientation; only the buttons
 /// turn with the device, so in landscape they move to the top and bottom edges
 /// the way they would on a phone turned on its side.
-class PhoneChassisPainter extends CustomPainter {
-  const PhoneChassisPainter({required this.landscape, required this.dark});
+class DeviceChassisPainter extends CustomPainter {
+  const DeviceChassisPainter({
+    required this.spec,
+    required this.landscape,
+    required this.dark,
+  });
+
+  /// The device's build: its bezel, overhang and corners.
+  final DeviceSpec spec;
+
+  /// A tablet has its buttons on the top edge and the upper right, rather
+  /// than down both sides.
+  bool get _tablet => spec == kTabletSpec;
 
   /// Whether the device is turned on its side.
   final bool landscape;
@@ -36,19 +46,15 @@ class PhoneChassisPainter extends CustomPainter {
 
   static const _outlineWidth = 1.2;
   static const _metalWidth = 1.2;
-  // The black frame is the rest of the bezel; the grey line is a third of it.
-  static const _greyWidth =
-      (previewPhoneBezel - _outlineWidth - _metalWidth) / 4;
+  // The black frame is the rest of the bezel; the grey line is a quarter of
+  // it.
+  double get _greyWidth => (spec.bezel - _outlineWidth - _metalWidth) / 4;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final body = Rect.fromLTWH(
-      previewPhoneHardwareOverhang,
-      previewPhoneHardwareOverhang,
-      size.width - previewPhoneHardwareOverhang * 2,
-      size.height - previewPhoneHardwareOverhang * 2,
-    );
-    final bodyRadius = Radius.circular(previewPhoneOuterCornerRadius);
+    final o = spec.overhang;
+    final body = Rect.fromLTWH(o, o, size.width - o * 2, size.height - o * 2);
+    final bodyRadius = Radius.circular(spec.outerRadius);
     final bodyRRect = RRect.fromRectAndRadius(body, bodyRadius);
 
     _paintShadow(canvas, bodyRRect);
@@ -83,13 +89,13 @@ class PhoneChassisPainter extends CustomPainter {
     canvas.drawRRect(
       body.shift(const Offset(0, 10)),
       Paint()
-        ..color = Colors.black.withValues(alpha: alpha)
+        ..color = const Color(0xFF000000).withValues(alpha: alpha)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
     );
     canvas.drawRRect(
       body.shift(const Offset(0, 2)),
       Paint()
-        ..color = Colors.black.withValues(alpha: 0.22)
+        ..color = const Color(0x38000000)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
     );
   }
@@ -144,11 +150,13 @@ class PhoneChassisPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Portrait positions: volume and action on the left, power on the right.
+  /// Portrait positions. A phone: volume and action on the left, power on
+  /// the right. A tablet: power on the top edge near the right, volume on the
+  /// right edge near the top.
   /// Each rect runs from the outer frame edge to a point just inside the body,
   /// so it looks attached rather than floating.
   List<Rect> _buttonRects(Size portrait) {
-    const o = previewPhoneHardwareOverhang;
+    final o = spec.overhang;
     final bodyTop = o;
     final bodyHeight = portrait.height - o * 2;
     // Reaches two points past the body edge, under the metal, so no seam shows.
@@ -167,6 +175,20 @@ class PhoneChassisPainter extends CustomPainter {
       bodyTop + bodyHeight * (top + height),
     );
 
+    if (_tablet) {
+      final bodyWidth = portrait.width - o * 2;
+      Rect top(double start, double width) => Rect.fromLTRB(
+            o + bodyWidth * start,
+            0,
+            o + bodyWidth * (start + width),
+            attach,
+          );
+      return [
+        top(0.78, 0.09), // top button
+        right(0.06, 0.05), // volume up
+        right(0.12, 0.05), // volume down
+      ];
+    }
     return [
       left(0.14, 0.05), // action (silent) switch
       left(0.21, 0.09), // volume up
@@ -176,6 +198,8 @@ class PhoneChassisPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PhoneChassisPainter oldDelegate) =>
-      oldDelegate.landscape != landscape || oldDelegate.dark != dark;
+  bool shouldRepaint(DeviceChassisPainter oldDelegate) =>
+      oldDelegate.spec != spec ||
+      oldDelegate.landscape != landscape ||
+      oldDelegate.dark != dark;
 }

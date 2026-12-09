@@ -2,7 +2,7 @@ import 'dart:ui' show AppExitType;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../platform/host.dart';
@@ -131,9 +131,12 @@ Future<AddToApplicationsAnswer?> _showAddDialog(
     ),
   );
   if (answer == AddToApplicationsAnswer.added && context.mounted) {
-    ShadToaster.maybeOf(
-      context,
-    )?.show(const ShadToast(title: Text('Added to your applications')));
+    UnaToaster.maybeOf(context)?.show(
+      const UnaToast(
+        variant: UnaToastVariant.success,
+        title: Text('Added to your applications'),
+      ),
+    );
   }
   return answer;
 }
@@ -155,7 +158,7 @@ Future<void> removeFromApplications(
     builder: (context) => RemoveFromApplicationsDialog(appImagePath: appImage),
   );
   if (confirmed != true || !context.mounted) return;
-  final toaster = ShadToaster.maybeOf(context);
+  final toaster = UnaToaster.maybeOf(context);
   // Before the removal, so a removal that fails halfway — the entry gone, an
   // icon left — still does not ask again on the next start.
   final prefs = await SharedPreferences.getInstance();
@@ -164,14 +167,20 @@ Future<void> removeFromApplications(
     await integration.remove();
   } catch (e) {
     toaster?.show(
-      ShadToast.destructive(
+      UnaToast(
+        variant: UnaToastVariant.destructive,
         title: const Text('Could not remove App Studio from your applications'),
         description: Text('$e'),
       ),
     );
     return;
   }
-  toaster?.show(const ShadToast(title: Text('Removed from your applications')));
+  toaster?.show(
+    const UnaToast(
+      variant: UnaToastVariant.success,
+      title: Text('Removed from your applications'),
+    ),
+  );
 }
 
 /// No "Don't ask again" here: the question is about this one file, and only
@@ -189,7 +198,7 @@ Future<void> _offerForOtherCopy(
   // Only the Replace question names the folder this copy is in.
   final keepsOriginal = copy.runningIsNewer && await desktop.keepsOriginal();
   if (!context.mounted || !onStartPage()) return;
-  final toaster = ShadToaster.maybeOf(context);
+  final toaster = UnaToaster.maybeOf(context);
 
   if (copy.runningIsNewer) {
     final replaced = await showAppDialog<bool>(
@@ -205,7 +214,8 @@ Future<void> _offerForOtherCopy(
     );
     if (replaced == true) {
       toaster?.show(
-        ShadToast(
+        UnaToast(
+          variant: UnaToastVariant.success,
           title: Text(
             'App Studio ${copyVersionLabel(copy.running, copy.added)} '
             'is in your applications',
@@ -227,7 +237,8 @@ Future<void> _offerForOtherCopy(
       await desktop.openAddedCopyAfterExit();
     } catch (e) {
       toaster?.show(
-        ShadToast.destructive(
+        UnaToast(
+          variant: UnaToastVariant.destructive,
           title: const Text('Could not open the newer App Studio'),
           description: Text('$e'),
         ),

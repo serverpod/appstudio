@@ -69,6 +69,22 @@ class RunnerLog extends ChangeNotifier {
   List<ServerLogItem> _merged = const [];
   int _mergedRevision = -1;
 
+  /// The latest error the runner (or its pod) logged at or after [since], or
+  /// null — what to show for a runner that went away with nothing but an exit
+  /// code. App Studio's own records are skipped: they say *that* it failed,
+  /// and this is for why.
+  RunnerLogRecord? latestRunnerError({required DateTime since}) {
+    for (final item in _runnerItems.reversed) {
+      if (item is! RunnerLogRecord) continue;
+      if (item.time.isBefore(since)) return null;
+      if (item.level.isAtLeast(RunnerLogLevel.error) &&
+          item.message.trim().isNotEmpty) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   /// Operations in flight, oldest first.
   List<ActiveOperation> get activeOperations => _active.values.toList()
     ..sort((a, b) => a.startedAt.compareTo(b.startedAt));

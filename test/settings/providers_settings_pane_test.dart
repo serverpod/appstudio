@@ -1,11 +1,12 @@
 import '../../widgetbook/fakes/providers.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/settings/add_provider_dialog.dart';
 import 'package:appstudio/ui/settings/providers_settings_pane.dart';
 import 'package:appstudio/widgets/settings_table.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
+
+import '../support/una_test_app.dart';
 
 /// Stores the key but never comes back connected — what a serve that is still
 /// starting up looks like from the pane.
@@ -19,16 +20,13 @@ void main() {
 
   Future<void> pumpPane(WidgetTester tester, FakeProvidersView agent) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(body: ProvidersSettingsPane(agent: agent)),
-      ),
+      testApp(UnaScaffold(body: ProvidersSettingsPane(agent: agent))),
     );
     await tester.pump();
   }
 
   /// Fixed pumps, never pumpAndSettle: the pane's waiting state holds a
-  /// ShadSpinner that animates forever.
+  /// UnaSpinner that animates forever.
   Future<void> settle(WidgetTester tester) =>
       tester.pump(const Duration(milliseconds: 400));
 
@@ -85,8 +83,9 @@ void main() {
     expect(agent.connectedProviders, contains('anthropic'));
   });
 
-  testWidgets('Add Provider opens a dialog that hides connected providers',
-      (tester) async {
+  testWidgets('Add Provider opens a dialog that hides connected providers', (
+    tester,
+  ) async {
     await pumpPane(tester, connectedProvidersFake());
 
     await tester.tap(find.text('Add Provider'));
@@ -102,46 +101,50 @@ void main() {
     // Scoped to the dialog: the pane behind it lists the connected providers
     // by the same names.
     Finder inDialog(String label) => find.descendant(
-          of: find.byType(AddProviderDialog),
-          matching: find.text(label),
-        );
+      of: find.byType(AddProviderDialog),
+      matching: find.text(label),
+    );
     // anthropic and openai already hold keys.
     expect(inDialog('Google'), findsWidgets);
     expect(inDialog('Anthropic'), findsNothing);
   });
 
-  testWidgets('Connect stays disabled until both fields are filled',
-      (tester) async {
+  testWidgets('Connect stays disabled until both fields are filled', (
+    tester,
+  ) async {
     await pumpPane(tester, FakeProvidersView());
     await tester.tap(find.text('Add Provider'));
     await settle(tester);
 
-    ShadButton connectButton() =>
-        tester.widget<ShadButton>(find.widgetWithText(ShadButton, 'Connect'));
+    // una dims a button with no handler, so the handler is the whole state.
+    bool connectEnabled() =>
+        tester
+            .widget<UnaButton>(find.widgetWithText(UnaButton, 'Connect'))
+            .onPressed !=
+        null;
 
-    // `enabled`, not just onPressed: shad dims from the flag alone, so checking
-    // the handler would pass on a button that still looks live.
-    expect(connectButton().enabled, isFalse);
+    expect(connectEnabled(), isFalse);
 
-    await tester.enterText(find.byType(ShadInput), 'sk-test');
+    await tester.enterText(find.byType(UnaTextField), 'sk-test');
     await settle(tester);
     // A key with no provider chosen is still not connectable.
-    expect(connectButton().enabled, isFalse);
+    expect(connectEnabled(), isFalse);
 
     await openSelect(tester);
     await chooseOption(tester, 'Anthropic');
 
-    expect(connectButton().enabled, isTrue);
+    expect(connectEnabled(), isTrue);
   });
 
-  testWidgets('connecting stores the key and lists the provider',
-      (tester) async {
+  testWidgets('connecting stores the key and lists the provider', (
+    tester,
+  ) async {
     final agent = FakeProvidersView();
     await pumpPane(tester, agent);
 
     await tester.tap(find.text('Add Provider'));
     await settle(tester);
-    await tester.enterText(find.byType(ShadInput), 'sk-test');
+    await tester.enterText(find.byType(UnaTextField), 'sk-test');
     await openSelect(tester);
     await chooseOption(tester, 'Anthropic');
     await tester.tap(find.text('Connect'));
@@ -156,8 +159,9 @@ void main() {
     expect(find.text('Connected'), findsOneWidget);
   });
 
-  testWidgets('a failed connect keeps the dialog up and says why',
-      (tester) async {
+  testWidgets('a failed connect keeps the dialog up and says why', (
+    tester,
+  ) async {
     // `saveApiKey` writes to the auth store and treats that as the truth, so it
     // does not reject a wrong key. What it can report is the agent not coming
     // back connected — and losing the typed key to a closed dialog on top of
@@ -167,7 +171,7 @@ void main() {
 
     await tester.tap(find.text('Add Provider'));
     await settle(tester);
-    await tester.enterText(find.byType(ShadInput), 'sk-test');
+    await tester.enterText(find.byType(UnaTextField), 'sk-test');
     await openSelect(tester);
     await chooseOption(tester, 'Anthropic');
     await tester.tap(find.text('Connect'));
@@ -179,13 +183,14 @@ void main() {
     expect(find.textContaining('did not report the provider'), findsOneWidget);
     // The key survives the failure.
     expect(
-      tester.widget<ShadInput>(find.byType(ShadInput)).controller?.text,
+      tester.widget<UnaTextField>(find.byType(UnaTextField)).controller?.text,
       'sk-test',
     );
   });
 
-  testWidgets('waits for the agent rather than reporting an empty list',
-      (tester) async {
+  testWidgets('waits for the agent rather than reporting an empty list', (
+    tester,
+  ) async {
     await pumpPane(tester, FakeProvidersView(agentReady: false));
 
     expect(find.text('Waiting for the agent'), findsOneWidget);

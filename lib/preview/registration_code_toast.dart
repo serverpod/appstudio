@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../theme/app_theme.dart';
 
@@ -57,79 +57,60 @@ class _RegistrationCodeToastState extends State<RegistrationCodeToast> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
-    // The preview behind the toast is dark in both shell themes, so the default
-    // border disappears there — outline it in white instead.
-    final borderColor = theme.brightness == Brightness.dark
-        ? Colors.white.withValues(alpha: 0.65)
-        : scheme.border;
+    final textStyle = theme.textTheme.small.copyWith(color: scheme.foreground);
 
+    // A surface that floats over the preview, so it takes the popover's skin:
+    // its fill, hairline and shadow, which read over the page in both themes.
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 380),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: scheme.card,
-          borderRadius: theme.radii.lg,
-          border: Border.all(color: borderColor),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.28),
-              blurRadius: 18,
-              offset: const Offset(0, 6),
+      child: UnaSurface(
+        child: UnaRow(
+          gap: GapSize.xs,
+          children: [
+            PhosphorIcon(
+              PhosphorIconsRegular.envelopeSimple,
+              size: theme.style.buttonIconSize,
+              color: scheme.foreground,
+            ),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  text: 'Verification code ',
+                  children: [
+                    TextSpan(
+                      text: widget.code,
+                      style: textStyle.copyWith(
+                        fontFamily: kMonoFont,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textStyle,
+              ),
+            ),
+            UnaButton.ghost(
+              size: UnaButtonSize.sm,
+              onPressed: _copy,
+              leading: PhosphorIcon(
+                _copied
+                    ? PhosphorIconsRegular.check
+                    : PhosphorIconsRegular.copy,
+              ),
+              child: Text(_copied ? 'Copied' : 'Copy'),
+            ),
+            UnaIconButton.ghost(
+              size: UnaButtonSize.sm,
+              icon: const PhosphorIcon(PhosphorIconsRegular.x),
+              semanticLabel: 'Dismiss',
+              tooltip: 'Dismiss',
+              onPressed: widget.onDismiss,
             ),
           ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          child: Row(
-            children: [
-              Icon(
-                LucideIcons.mail,
-                size: 16,
-                color: scheme.foreground,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: 'Verification code ',
-                    children: [
-                      TextSpan(
-                        text: widget.code,
-                        style: TextStyle(
-                          fontFamily: kMonoFont,
-                          fontWeight: FontWeight.w600,
-                          color: scheme.foreground,
-                        ),
-                      ),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.small.copyWith(
-                    fontSize: 13,
-                    color: scheme.foreground,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              ShadButton.ghost(
-                size: ShadButtonSize.sm,
-                onPressed: _copy,
-                leading: Icon(
-                  _copied ? LucideIcons.check : LucideIcons.copy,
-                  size: 14,
-                ),
-                child: Text(_copied ? 'Copied' : 'Copy'),
-              ),
-              ShadButton.ghost(
-                size: ShadButtonSize.sm,
-                onPressed: widget.onDismiss,
-                child: const Icon(LucideIcons.x, size: 14),
-              ),
-            ],
-          ),
         ),
       ),
     );

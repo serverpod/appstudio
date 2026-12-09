@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../theme/app_theme.dart';
 import '../../toolchain/install_progress.dart';
@@ -10,9 +10,8 @@ import '../../util/quit_app.dart';
 import '../../widgets/determinate_progress.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/settings_table.dart';
-import 'tools_view.dart';
 import '../../widgets/app_dialog.dart';
-import '../../widgets/dialog_body.dart';
+import 'tools_view.dart';
 
 /// Windows, when long paths are off. A warning, not a step: App Studio does not
 /// change machine settings it does not need, and most projects never hit it.
@@ -34,7 +33,6 @@ Future<void> showToolchainSetupDialog(
   await showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    barrierBlurSigma: 0,
     builder: (context) => ToolchainSetupDialog(toolchains: toolchains),
   );
 }
@@ -51,7 +49,6 @@ Future<void> showToolchainSetupErrorDialog(
   await showAppDialog<void>(
     context: context,
     barrierDismissible: false,
-    barrierBlurSigma: 0,
     builder: (context) =>
         ToolchainSetupErrorDialog(title: title, message: message),
   );
@@ -145,7 +142,7 @@ class _ToolchainSetupDialogState extends State<ToolchainSetupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final toolchains = widget.toolchains;
     final installing = _running || toolchains.isInstalling;
     final canCancel = toolchains.progress?.isDone == false;
@@ -155,7 +152,7 @@ class _ToolchainSetupDialogState extends State<ToolchainSetupDialog> {
       // thing on screen, so a dismissal would strand the user on an empty
       // window. Quit is the way out; the dialog closes itself when done.
       canPop: false,
-      child: ShadDialog.alert(
+      child: UnaDialog.alert(
         title: const Text('Set up your tools'),
         description: installing
             ? null
@@ -165,64 +162,60 @@ class _ToolchainSetupDialogState extends State<ToolchainSetupDialog> {
         actions: installing
             ? [
                 // Stops after the step in progress. Apple's installer is its
-                // own app and carries on regardless.
-                ShadButton.outline(
-                  enabled: canCancel,
+                // own app and carries on regardless. Dims rather than goes
+                // once there is no step left to stop: a button that vanishes
+                // under the pointer reads as a misclick.
+                UnaButton.outline(
                   onPressed: canCancel ? toolchains.cancelInstall : null,
                   child: const Text('Cancel'),
                 ),
               ]
             : [
-                ShadButton.outline(
+                UnaButton.outline(
                   onPressed: quitApp,
                   child: const Text('Quit'),
                 ),
-                ShadButton(
+                UnaButton(
                   onPressed: () => unawaited(_install()),
                   child: const Text('Install'),
                 ),
               ],
-        child: DialogBody(
-          child: SizedBox(
-            width: double.infinity,
-            child: installing ? _buildProgress(theme) : _buildPlan(theme),
-          ),
+        child: SizedBox(
+          width: double.infinity,
+          child: installing ? _buildProgress(theme) : _buildPlan(theme),
         ),
       ),
     );
   }
 
-  Widget _buildPlan(ShadThemeData theme) {
+  Widget _buildPlan(UnaThemeData theme) {
     final toolchains = widget.toolchains;
     final inventory = toolchains.inventory;
 
-    return Column(
+    return UnaColumn(
+      gap: GapSize.md,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (toolchains.installError case final error?) ...[
+        if (toolchains.installError case final error?)
           ErrorBanner(
             message: error,
             log: toolchains.installErrorLog,
             fullLog: toolchains.installErrorOutput,
           ),
-          const SizedBox(height: 12),
-        ],
         SettingsTable(
           rows: [
             for (final id in ToolId.values)
               if (inventory[id] case final status?) _row(theme, status),
           ],
         ),
-        if (inventory.longPathsDisabled) ...[
-          const SizedBox(height: 12),
+        if (inventory.longPathsDisabled)
           Text(kLongPathsWarning, style: theme.textTheme.muted),
-        ],
       ],
     );
   }
 
-  SettingsTableRow _row(ShadThemeData theme, ToolStatus status) {
+  SettingsTableRow _row(UnaThemeData theme, ToolStatus status) {
     final planned = widget.toolchains.plan[status.id];
     if (status.resolved case final resolved?) {
       return SettingsTableRow(
@@ -252,21 +245,22 @@ class _ToolchainSetupDialogState extends State<ToolchainSetupDialog> {
     );
   }
 
-  Widget _buildProgress(ShadThemeData theme) {
+  Widget _buildProgress(UnaThemeData theme) {
     final progress = widget.toolchains.progress;
 
-    return Column(
+    return UnaColumn(
+      gap: GapSize.md,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(height: 4),
         Text(
           // No progress yet means a run that has not published its first update
           // — the tail state, and the only honest thing to call it.
           progress?.statusLabel ?? 'Finishing up…',
-          style: theme.textTheme.small.semibold,
+          style: theme.textTheme.small.copyWith(
+            color: theme.colorScheme.foreground,
+          ),
         ),
-        const SizedBox(height: 12),
         DeterminateProgress(
           fraction: progress?.fraction,
           caption: progress == null ? null : installCaption(progress),
@@ -307,27 +301,22 @@ class ToolchainSetupErrorDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      child: ShadDialog.alert(
+      child: UnaDialog.alert(
         title: Text(title),
         description: const Text(
           'App Studio needs Flutter and Serverpod before it can create or '
           'open a project.',
         ),
         actions: [
-          ShadButton.outline(
-            onPressed: quitApp,
-            child: const Text('Quit'),
-          ),
-          ShadButton(
+          UnaButton.outline(onPressed: quitApp, child: const Text('Quit')),
+          UnaButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Try again'),
           ),
         ],
-        child: DialogBody(
-          child: SizedBox(
-            width: double.infinity,
-            child: ErrorBanner(message: message),
-          ),
+        child: SizedBox(
+          width: double.infinity,
+          child: ErrorBanner(message: message),
         ),
       ),
     );

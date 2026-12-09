@@ -2,17 +2,18 @@ import 'package:appstudio/toolchain/install_plan.dart';
 import 'package:appstudio/ui/settings/add_provider_dialog.dart';
 import 'package:appstudio/ui/settings/providers_settings_pane.dart';
 import 'package:appstudio/ui/settings/settings_dialog.dart';
+import 'package:appstudio/ui/start_page.dart';
 import 'package:appstudio/ui/toolchain/tools_view.dart';
+import 'package:flutter/widgets.dart';
 import 'package:widgetbook/widgetbook.dart';
 
+import '../fakes/project.dart';
 import '../fakes/providers.dart';
 import '../fakes/tools.dart';
 import '../host.dart';
 import '../studio_window.dart';
 
-DialogUseCase _settings(ToolsView tools) => DialogUseCase(
-      backdrop: const StudioWindowMock(),
-      dialog: SettingsDialog(
+Widget _settings(ToolsView tools) => overStudio(SettingsDialog(
         agent: FakeProvidersView(),
         toolchains: tools,
         initialTab: SettingsTab.tools,
@@ -28,6 +29,22 @@ final settingsFolder = WidgetbookFolder(
         WidgetbookUseCase(
           name: 'Everything installed',
           builder: (_) => _settings(FakeToolsView(inventory: completeInventory)),
+        ),
+        // Settings opens from the start page too, in App Studio's smallest
+        // window.
+        WidgetbookUseCase(
+          name: 'Everything installed, from the start page',
+          builder: (_) => DialogUseCase(
+            backdrop: StartPage(
+              session: FakeRecentProjects(),
+              onNewProject: () {},
+            ),
+            dialog: SettingsDialog(
+              agent: FakeProvidersView(),
+              toolchains: FakeToolsView(inventory: completeInventory),
+              initialTab: SettingsTab.tools,
+            ),
+          ),
         ),
         WidgetbookUseCase(
           name: 'Tools missing',
@@ -112,9 +129,7 @@ final settingsFolder = WidgetbookFolder(
         ),
         WidgetbookUseCase(
           name: 'Add provider',
-          builder: (_) => DialogUseCase(
-            backdrop: const StudioWindowMock(),
-            dialog: AddProviderDialog(
+          builder: (_) => overStudio(AddProviderDialog(
               connected: const {'anthropic'},
               onConnect: (_, _) async => null,
             ),

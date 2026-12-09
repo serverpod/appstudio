@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 import 'package:xterm/xterm.dart';
 
 import '../../theme/app_theme.dart';
@@ -51,11 +51,11 @@ class InteractiveTerminalView extends StatelessWidget {
 
   /// The palette.
   ///
-  /// Chrome — cursor, selection, foreground, background — comes from the shad
+  /// Chrome — cursor, selection, foreground, background — comes from the una
   /// theme. The sixteen ANSI slots do not: they are the palette a program's
   /// escape codes address by index, so they are fixed values here rather than
   /// theme tokens that would shift under the program's feet.
-  static TerminalTheme terminalTheme(ShadThemeData theme) {
+  static TerminalTheme terminalTheme(UnaThemeData theme) {
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final common = (
@@ -164,7 +164,7 @@ class InteractiveTerminalView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     return TerminalView(
       terminal,
       theme: terminalTheme(theme),

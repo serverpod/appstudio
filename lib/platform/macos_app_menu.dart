@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart' show UnaThemeMode;
 import 'package:flutter/services.dart';
 import 'package:mac_menu_bar/mac_menu_bar.dart';
 import 'package:path/path.dart' as p;
@@ -657,11 +658,11 @@ class MacAppMenu {
       case _closeId:
         unawaited(_closeProject());
       case _appearanceSystemId:
-        unawaited(themeController.setMode(ThemeMode.system));
+        unawaited(themeController.setMode(UnaThemeMode.system));
       case _appearanceLightId:
-        unawaited(themeController.setMode(ThemeMode.light));
+        unawaited(themeController.setMode(UnaThemeMode.light));
       case _appearanceDarkId:
-        unawaited(themeController.setMode(ThemeMode.dark));
+        unawaited(themeController.setMode(UnaThemeMode.dark));
       // Re-checked here as well as by the enabled state: a shortcut can land
       // between a state change and the menu catching up with it.
       case _hotRestartId:
@@ -778,15 +779,15 @@ class MacAppMenu {
     final mode = themeController.mode;
     await MacMenuBar.setMenuItemChecked(
       _appearanceSystemId,
-      mode == ThemeMode.system,
+      mode == UnaThemeMode.system,
     );
     await MacMenuBar.setMenuItemChecked(
       _appearanceLightId,
-      mode == ThemeMode.light,
+      mode == UnaThemeMode.light,
     );
     await MacMenuBar.setMenuItemChecked(
       _appearanceDarkId,
-      mode == ThemeMode.dark,
+      mode == UnaThemeMode.dark,
     );
   }
 }

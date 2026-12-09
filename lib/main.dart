@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import 'agent/agent_controller.dart';
 import 'analytics/app_analytics.dart';
 import 'cloud/cloud_publish.dart';
 import 'platform/afunix_settle.dart';
-import 'platform/compact_window.dart';
+import 'platform/app_window.dart';
 import 'platform/host.dart';
 import 'platform/linux/desktop_integration.dart';
 import 'platform/system_requirements.dart';
@@ -16,8 +16,8 @@ import 'platform/window_close.dart';
 import 'platform/windows/win32_system.dart';
 import 'platform/windows/windows_roots.dart';
 import 'platform/windows_app_menu.dart';
-import 'preview/compact_dialog_yield.dart';
 import 'preview/preview_mode_controller.dart';
+import 'preview/project_window_controller.dart';
 import 'preview/preview_screenshot_server.dart';
 import 'process/dev_session_cleanup.dart';
 import 'process/serverpod_process.dart';
@@ -48,6 +48,9 @@ import 'widgets/nothing_pushed.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Loads the Liquid Glass shaders before the first frame; elsewhere than
+  // Apple's platforms una draws its own frosted glass and this does nothing.
+  await LiquidGlass.initialize();
   if (currentHost.isWindows) {
     installWindowCloseHandler();
     // A fresh Windows has not downloaded GitHub's root yet, which Dart needs
@@ -80,8 +83,16 @@ Future<void> main() async {
   );
   final editors = ExternalEditorsController(session: session, process: process);
   final cloud = CloudPublishController(toolchains: toolchains, session: session);
-  final previewMode = PreviewModeController(window: CompactWindowChannel());
+  final previewMode = PreviewModeController();
   final logView = LogViewController();
+  // The native window follows what is on screen: small with no project, the
+  // floating panel and device with one.
+  final window = ProjectWindowController(
+    window: const AppWindowChannel(),
+    previewMode: previewMode,
+    logs: logView,
+    logsOpen: () => logView.visible,
+  )..setProject(session.projectName);
   // Serves the open project's preview screenshots to the user's AI agent.
   final previewScreenshots = PreviewScreenshotServer();
   session.addListener(
@@ -135,6 +146,7 @@ Future<void> main() async {
       previewMode: previewMode,
       previewScreenshots: previewScreenshots,
       logView: logView,
+      window: window,
       desktopIntegration: desktopIntegration,
       linuxUpdater: linuxUpdater,
     ),
@@ -156,6 +168,7 @@ class AppStudioApp extends StatefulWidget {
     required this.previewMode,
     required this.previewScreenshots,
     required this.logView,
+    required this.window,
     required this.desktopIntegration,
     this.linuxUpdater,
   });
@@ -175,6 +188,9 @@ class AppStudioApp extends StatefulWidget {
   final PreviewModeController previewMode;
   final PreviewScreenshotServer previewScreenshots;
   final LogViewController logView;
+
+  /// The native window's shape, and where the project window's parts go.
+  final ProjectWindowController window;
   final DesktopIntegrationController desktopIntegration;
 
   /// The updater on Linux; null on macOS and Windows, where Sparkle and
@@ -189,10 +205,9 @@ class AppStudioApp extends StatefulWidget {
 const _kLinuxExitWait = Duration(seconds: 15);
 
 class _AppStudioAppState extends State<AppStudioApp> {
-  /// The menu bar lives above [ShadApp], so dialogs it opens need the app's
+  /// The menu bar lives above [UnaApp], so dialogs it opens need the app's
   /// own navigator context.
   final _navigatorKey = GlobalKey<NavigatorState>();
-  late final _compactDialogYield = CompactDialogYield(widget.previewMode);
   MacAppMenu? _macMenu;
 
   /// Non-null once the uninstall has run; the UI never comes back.
@@ -390,11 +405,12 @@ class _AppStudioAppState extends State<AppStudioApp> {
           widget.updates,
           widget.requirements,
           widget.toolchains,
-          widget.previewMode,
+          widget.window,
           widget.desktopIntegration,
         ]),
-        // The compact preview is the phone frame alone.
-        stripHidden: () => widget.previewMode.compactWindow,
+        // The floating window is the panel and the device alone: the menus
+        // stay on their shortcuts.
+        stripHidden: () => widget.window.borderless,
         desktopIntegrationStatus: () => widget.desktopIntegration.status,
         onAddToApplications: () => _withNavigatorContext(
           (context) => addToApplications(context, widget.desktopIntegration),
@@ -407,7 +423,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
       );
 
   /// Runs a menu command that raises dialogs or toasts. The menu bar lives
-  /// above `ShadApp`, so the navigator's context is the one to use.
+  /// above `UnaApp`, so the navigator's context is the one to use.
   void _withNavigatorContext(Future<void> Function(BuildContext) command) {
     final context = _navigatorKey.currentContext;
     if (context != null) unawaited(command(context));
@@ -504,13 +520,13 @@ class _AppStudioAppState extends State<AppStudioApp> {
     _noticedProjectPath = path;
     if (path != null) {
       appAnalytics.projectOpened();
-      // Every project opens to its preview; the log is Logs → Show Logs away.
+      // Every project opens to its preview, on an upright phone; the log is
+      // one click away.
       widget.logView.projectOpened();
+      widget.previewMode.projectOpened();
     }
-    // A compact window must not outlive the preview it was framing: closing or
-    // switching projects goes back to the full window before anything else. A
-    // no-op when not minimized.
-    widget.previewMode.expand();
+    // Reshapes the window before the shell rebuilds for the new project.
+    widget.window.setProject(widget.session.projectName);
     // The session can notify mid-build (closing a project rebuilds the shell),
     // and pushing a route from inside a build is illegal.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -577,7 +593,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     });
   }
 
-  /// Drops everything pushed over [ShadApp.home].
+  /// Drops everything pushed over [UnaApp.home].
   ///
   /// `home` is the *first* route, so swapping it happens underneath anything
   /// pushed on top: the new screen is there, and invisible. That is how
@@ -682,6 +698,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
     widget.cloud.dispose();
     widget.session.dispose();
     widget.themeController.dispose();
+    widget.window.dispose();
     widget.previewMode.dispose();
     widget.logView.dispose();
     widget.desktopIntegration.dispose();
@@ -696,26 +713,22 @@ class _AppStudioAppState extends State<AppStudioApp> {
         widget.themeController,
         widget.requirements,
         widget.toolchains,
-        widget.previewMode,
+        widget.window,
       ]),
       builder: (context, _) {
-        return ShadApp(
+        return UnaApp(
           navigatorKey: _navigatorKey,
-          // Any dialog pushed over the compact preview expands it first —
-          // dialogs are sized for the full shell and their barrier blur has
-          // nothing to blur on a transparent window.
-          navigatorObservers: [_compactDialogYield],
           title: 'App Studio',
           debugShowCheckedModeBanner: false,
           theme: buildLightTheme(),
           darkTheme: buildDarkTheme(),
           themeMode: widget.themeController.mode,
-          // ShadApp paints an opaque ColoredBox behind every route; in the
-          // compact preview the native window is transparent and that box is
-          // the one thing left that would hide the desktop behind the frame.
-          backgroundColor: widget.previewMode.compactWindow &&
-                  CompactWindowChannel.supportsTransparency
-              ? Colors.transparent
+          formFactor: kAppFormFactor,
+          // UnaApp paints an opaque background behind every route; with the
+          // floating window that would hide the desktop around the panel and
+          // the device.
+          backgroundColor: widget.window.transparent
+              ? const Color(0x00000000)
               : null,
           // Windows and Linux have no menu bar to add to: the menus are a
           // strip in the window, over every screen. macOS gets `MacAppMenu`.
@@ -748,6 +761,7 @@ class _AppStudioAppState extends State<AppStudioApp> {
               themeController: widget.themeController,
               previewMode: widget.previewMode,
               logView: widget.logView,
+              window: widget.window,
             ),
           },
         );

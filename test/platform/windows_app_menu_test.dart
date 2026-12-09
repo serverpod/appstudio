@@ -9,10 +9,10 @@ import 'package:appstudio/ui/server_log/log_view_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/toolchain_support.dart';
+import '../support/una_test_app.dart';
 
 /// The menu strip and its `Ctrl` shortcuts. It is plain Flutter, so unlike the
 /// macOS menu it runs on any host.
@@ -56,8 +56,8 @@ void main() {
     DesktopIntegrationStatus? desktopIntegration,
   }) async {
     await tester.pumpWidget(
-      ShadApp(
-        home: WindowsAppMenuBar(
+      testApp(
+        WindowsAppMenuBar(
           session: session,
           process: process,
           agent: agent,
@@ -77,8 +77,9 @@ void main() {
           changes: changes ?? ChangeNotifier(),
           stripHidden: stripHidden,
           host: host,
-          desktopIntegrationStatus:
-              desktopIntegration == null ? null : () => desktopIntegration,
+          desktopIntegrationStatus: desktopIntegration == null
+              ? null
+              : () => desktopIntegration,
           onAddToApplications: () {},
           onRemoveFromApplications: () {},
           child: child,
@@ -149,8 +150,9 @@ void main() {
     expect(newProjects, 0);
   });
 
-  testWidgets('the compact preview hides the strip, not the shortcuts',
-      (tester) async {
+  testWidgets('a hidden strip keeps its shortcuts and the app under it', (
+    tester,
+  ) async {
     final changes = ChangeNotifier();
     var hidden = false;
     final counter = GlobalKey<_CounterState>();
@@ -213,8 +215,9 @@ void main() {
     expect(find.text('Uninstall App Studio...'), findsOneWidget);
   });
 
-  testWidgets('Linux offers no Uninstall until it knows Linux\'s folders',
-      (tester) async {
+  testWidgets('Linux offers no Uninstall until it knows Linux\'s folders', (
+    tester,
+  ) async {
     await pumpMenu(tester, host: HostPlatform.linux);
 
     await openMenu(tester, 'Help');
@@ -223,8 +226,9 @@ void main() {
     expect(find.text('Uninstall App Studio...'), findsNothing);
   });
 
-  testWidgets('Linux offers Add to Applications for an AppImage nobody added',
-      (tester) async {
+  testWidgets('Linux offers Add to Applications for an AppImage nobody added', (
+    tester,
+  ) async {
     await pumpMenu(
       tester,
       host: HostPlatform.linux,
@@ -237,22 +241,25 @@ void main() {
     expect(find.text('Remove from Applications...'), findsNothing);
   });
 
-  testWidgets('Linux offers Remove from Applications once App Studio added it',
-      (tester) async {
-    await pumpMenu(
-      tester,
-      host: HostPlatform.linux,
-      desktopIntegration: DesktopIntegrationStatus.addedByAppStudio,
-    );
+  testWidgets(
+    'Linux offers Remove from Applications once App Studio added it',
+    (tester) async {
+      await pumpMenu(
+        tester,
+        host: HostPlatform.linux,
+        desktopIntegration: DesktopIntegrationStatus.addedByAppStudio,
+      );
 
-    await openMenu(tester, 'Help');
+      await openMenu(tester, 'Help');
 
-    expect(find.text('Remove from Applications...'), findsOneWidget);
-    expect(find.text('Add to Applications...'), findsNothing);
-  });
+      expect(find.text('Remove from Applications...'), findsOneWidget);
+      expect(find.text('Add to Applications...'), findsNothing);
+    },
+  );
 
-  testWidgets('neither item shows where another tool or no AppImage is',
-      (tester) async {
+  testWidgets('neither item shows where another tool or no AppImage is', (
+    tester,
+  ) async {
     for (final status in [
       DesktopIntegrationStatus.managedByOther,
       DesktopIntegrationStatus.unavailable,

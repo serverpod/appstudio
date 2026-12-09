@@ -1,16 +1,16 @@
 import 'dart:async';
 
 import '../../widgetbook/fakes/tools.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/toolchain/tool_status.dart';
 import 'package:appstudio/ui/toolchain/toolchain_notices.dart';
 import 'package:appstudio/ui/toolchain/toolchain_setup_dialog.dart';
 import 'package:appstudio/ui/toolchain/toolchain_setup_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../support/host_skips.dart';
+import '../support/una_test_app.dart';
 
 /// A [ToolsView] whose preflight is answered by the test, one call at a time.
 ///
@@ -39,45 +39,35 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Future<void> pumpScreen(WidgetTester tester, FakeToolsView tools) async {
-    await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: ToolchainSetupScreen(toolchains: tools),
-      ),
-    );
+    await tester.pumpWidget(testApp(ToolchainSetupScreen(toolchains: tools)));
     // The preflight starts in a post-frame callback, so one pump is the moment
     // it is in flight and nothing has answered yet.
     await tester.pump();
   }
 
-  /// Fixed pumps, never pumpAndSettle: ShadSpinner animates forever, so
+  /// Fixed pumps, never pumpAndSettle: UnaSpinner animates forever, so
   /// settling never completes on this screen.
   Future<void> settleDialog(WidgetTester tester) =>
       tester.pump(const Duration(milliseconds: 400));
 
   testWidgets('survives being centred in a loose parent', (tester) async {
-    // LandingScaffold is a Column with an Expanded, so it needs a bounded
-    // height — which a caller that centres it does not give it.
+    // The screen is a Column with an Expanded, so it needs a bounded height —
+    // which a caller that centres it does not give it.
     final tools = _ScriptedTools(inventory: emptyInventory);
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(
-          body: Center(child: ToolchainSetupScreen(toolchains: tools)),
-        ),
-      ),
+      testApp(Center(child: ToolchainSetupScreen(toolchains: tools))),
     );
     await tester.pump();
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(ShadSpinner), findsOneWidget);
+    expect(find.byType(UnaSpinner), findsOneWidget);
   });
 
   testWidgets('shows only a spinner until the plan has arrived', (tester) async {
     final tools = _ScriptedTools(inventory: emptyInventory);
     await pumpScreen(tester, tools);
 
-    expect(find.byType(ShadSpinner), findsOneWidget);
+    expect(find.byType(UnaSpinner), findsOneWidget);
     // The old behaviour raised the dialog immediately and filled the table in
     // afterwards, which read as a stuck dialog on a slow network.
     expect(find.byType(ToolchainSetupDialog), findsNothing);
@@ -120,7 +110,7 @@ void main() {
 
     expect(tools.preflights, 2);
     expect(find.byType(ToolchainSetupErrorDialog), findsNothing);
-    expect(find.byType(ShadSpinner), findsOneWidget);
+    expect(find.byType(UnaSpinner), findsOneWidget);
 
     tools.answer(null);
     await settleDialog(tester);

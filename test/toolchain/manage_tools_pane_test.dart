@@ -1,27 +1,23 @@
 import '../../widgetbook/fakes/tools.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/toolchain/install_plan.dart';
 import 'package:appstudio/toolchain/tool_status.dart';
 import 'package:appstudio/ui/toolchain/manage_tools_pane.dart';
 import 'package:appstudio/widgets/command_block.dart';
 import 'package:appstudio/widgets/error_banner.dart';
 import 'package:appstudio/widgets/settings_table.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:una/una.dart';
 
 import '../support/host_skips.dart';
-import 'package:shad/shad.dart';
+import '../support/una_test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Future<void> pumpPane(WidgetTester tester, FakeToolsView tools) async {
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(body: ManageToolsPane(toolchains: tools)),
-      ),
+      testApp(UnaScaffold(body: ManageToolsPane(toolchains: tools))),
     );
     await tester.pump();
   }
@@ -61,7 +57,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(ErrorBanner),
-        matching: find.byType(ShadIconButton),
+        matching: find.byType(UnaIconButton),
       ),
     );
     await tester.pump();
@@ -158,8 +154,8 @@ void main() {
   testWidgets('renders with an inventory that could not be read',
       (tester) async {
     // `ToolchainController.create` falls back to an empty inventory when the
-    // probe throws rather than refusing to launch, and ShadTable asserts on an
-    // empty child list — so this pane has to survive it.
+    // probe throws rather than refusing to launch — so this pane has to
+    // survive it.
     await pumpPane(
       tester,
       FakeToolsView(

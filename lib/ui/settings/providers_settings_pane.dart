@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../../agent/agent_transcript.dart';
 import '../../theme/app_theme.dart';
@@ -130,7 +130,7 @@ class _ProvidersSettingsPaneState extends State<ProvidersSettingsPane> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
+    final theme = UnaTheme.of(context);
     final scheme = theme.colorScheme;
     final connected = widget.agent.connectedProviders.toList()..sort();
 
@@ -142,82 +142,93 @@ class _ProvidersSettingsPaneState extends State<ProvidersSettingsPane> {
       return const _WaitingForAgent();
     }
 
+    final label = theme.textTheme.small.semibold;
     return SingleChildScrollView(
-      child: Column(
+      child: UnaColumn(
+        gap: GapSize.lg,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_error != null) ...[
+          if (_error != null)
             Text(
               _error!,
               style: theme.textTheme.muted.copyWith(color: scheme.destructive),
             ),
-            const ShadGap(3),
-          ],
-          Text('Default model', style: theme.textTheme.small.semibold),
-          const ShadGap(1.5),
-          if (_loadingModels)
-            Text('Loading models…', style: theme.textTheme.muted)
-          else if (_models.isEmpty)
-            Text(
-              connected.isEmpty
-                  ? 'Add a provider key to choose a default model.'
-                  : 'No models available yet.',
-              style: theme.textTheme.muted,
-            )
-          else
-            ShadSelect<String>(
-              initialValue: widget.agent.defaultModel,
-              placeholder: const Text('Select model'),
-              options: [
-                for (final m in _models)
-                  ShadOption(
-                    value: '${m.providerId}/${m.modelId}',
-                    child: Text(m.label),
-                  ),
-              ],
-              selectedOptionBuilder: (context, value) {
-                for (final m in _models) {
-                  if ('${m.providerId}/${m.modelId}' == value) {
-                    return Text(m.label);
-                  }
-                }
-                return Text(value);
-              },
-              onChanged: (value) {
-                if (value != null) widget.agent.setDefaultModel(value);
-              },
-            ),
-          const ShadGap(4),
-          Text('Providers', style: theme.textTheme.small.semibold),
-          const ShadGap(1.5),
-          if (connected.isEmpty)
-            Text(
-              'No API keys yet. Add one to pick a model for the agent.',
-              style: theme.textTheme.muted,
-            )
-          else
-            SettingsTable(
-              rows: [
-                for (final id in connected)
-                  SettingsTableRow(
-                    name: _labelFor(id),
-                    badge: appSuccessBadge(
-                      theme,
-                      child: const Text('Connected'),
-                    ),
-                    trailing: _RemoveKeyButton(
-                      key: ValueKey('remove-key-$id'),
-                      label: _labelFor(id),
-                      onPressed: _busy.contains(id) ? null : () => _remove(id),
-                    ),
-                  ),
-              ],
-            ),
-          const ShadGap(3),
+          UnaColumn(
+            gap: GapSize.sm,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Default model', style: label),
+              if (_loadingModels)
+                Text('Loading models…', style: theme.textTheme.muted)
+              else if (_models.isEmpty)
+                Text(
+                  connected.isEmpty
+                      ? 'Add a provider key to choose a default model.'
+                      : 'No models available yet.',
+                  style: theme.textTheme.muted,
+                )
+              else
+                UnaSelect<String>(
+                  initialValue: widget.agent.defaultModel,
+                  placeholder: const Text('Select model'),
+                  options: [
+                    for (final m in _models)
+                      UnaSelectOption(
+                        value: '${m.providerId}/${m.modelId}',
+                        child: Text(m.label),
+                      ),
+                  ],
+                  selectedOptionBuilder: (context, value) {
+                    for (final m in _models) {
+                      if ('${m.providerId}/${m.modelId}' == value) {
+                        return Text(m.label);
+                      }
+                    }
+                    return Text(value);
+                  },
+                  onChanged: (value) {
+                    if (value != null) widget.agent.setDefaultModel(value);
+                  },
+                ),
+            ],
+          ),
+          UnaColumn(
+            gap: GapSize.sm,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Providers', style: label),
+              if (connected.isEmpty)
+                Text(
+                  'No API keys yet. Add one to pick a model for the agent.',
+                  style: theme.textTheme.muted,
+                )
+              else
+                SettingsTable(
+                  rows: [
+                    for (final id in connected)
+                      SettingsTableRow(
+                        name: _labelFor(id),
+                        badge: appSuccessBadge(
+                          theme,
+                          child: const Text('Connected'),
+                        ),
+                        trailing: _RemoveKeyButton(
+                          key: ValueKey('remove-key-$id'),
+                          label: _labelFor(id),
+                          onPressed: _busy.contains(id)
+                              ? null
+                              : () => _remove(id),
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
           Align(
             alignment: Alignment.centerRight,
-            child: ShadButton.outline(
+            child: UnaButton.outline(
               onPressed: _addProvider,
+              leading: const PhosphorIcon(PhosphorIconsRegular.plus),
               child: const Text('Add Provider'),
             ),
           ),
@@ -240,15 +251,11 @@ class _RemoveKeyButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-    return ShadTooltip(
-      builder: (context) => Text('Remove the $label key'),
-      child: ShadIconButton.ghost(
-        // `enabled` as well as `onPressed`: shad dims from the flag alone.
-        enabled: enabled,
-        onPressed: onPressed,
-        icon: const Icon(LucideIcons.trash2, size: 16),
-      ),
+    return UnaIconButton.ghost(
+      onPressed: onPressed,
+      icon: const PhosphorIcon(PhosphorIconsRegular.trash),
+      semanticLabel: 'Remove the $label key',
+      tooltip: 'Remove the $label key',
     );
   }
 }
@@ -262,8 +269,8 @@ class _WaitingForAgent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ShadEmpty(
-      icon: ShadSpinner(),
+    return const UnaEmpty(
+      icon: UnaSpinner(),
       title: Text('Waiting for the agent'),
       description: Text(
         'Your provider keys and the list of models come from the agent, '

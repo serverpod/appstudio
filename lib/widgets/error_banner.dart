@@ -1,25 +1,20 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shad/shad.dart';
+import 'package:flutter/widgets.dart';
+import 'package:una/una.dart';
 
 import '../theme/app_theme.dart';
 
-/// Destructive-tinted failure box with an optional scrollable log.
+/// A destructive alert for a failure, with an optional scrollable log.
 ///
 /// The text is selectable — message and log together, as one selection — and
 /// a banner with a log carries a copy button that puts the whole failure on
 /// the clipboard, so it can be pasted into an issue.
 ///
-/// Selection is a [SelectionArea], as in the server log: it answers ⌘C and ⌘A
-/// while it holds focus and lets every other key through, so the form around
-/// it keeps Tab, Enter and the menu bar's shortcuts.
+/// Selection is a [UnaSelectionArea], as in the server log: it answers ⌘C and
+/// ⌘A while it holds focus and lets every other key through, so the form
+/// around it keeps Tab, Enter and the menu bar's shortcuts.
 class ErrorBanner extends StatefulWidget {
-  const ErrorBanner({
-    super.key,
-    required this.message,
-    this.log,
-    this.fullLog,
-  });
+  const ErrorBanner({super.key, required this.message, this.log, this.fullLog});
 
   final String message;
 
@@ -75,96 +70,57 @@ class _ErrorBannerState extends State<ErrorBanner> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final scheme = theme.colorScheme;
+    final theme = UnaTheme.of(context);
     final log = widget.log;
     final hasLog = log != null && log.isNotEmpty;
 
-    // `muted`, not `small`: failure messages wrap, and `small` is the label
-    // role (`leading-none`), which sets them solid.
-    final messageStyle = theme.textTheme.muted.copyWith(
-      color: scheme.destructive,
-    );
-    // The icon sits in a box one text line tall, so it is centred on the first
-    // line. Top-aligned on its own, it rode above the text by the line's
-    // leading.
-    final lineHeight =
-        (messageStyle.fontSize ?? 14) * (messageStyle.height ?? 1.2);
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: scheme.destructive.withValues(alpha: 0.08),
-        borderRadius: theme.radii.md,
-        border: Border.all(color: scheme.destructive.withValues(alpha: 0.35)),
-      ),
-      child: SelectionArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: lineHeight,
-                  child: Center(
-                    child: Icon(
-                      LucideIcons.circleAlert,
-                      size: 14,
-                      color: scheme.destructive,
-                    ),
+    return UnaSelectionArea(
+      child: UnaAlert.destructive(
+        icon: const PhosphorIcon(PhosphorIconsRegular.warningCircle),
+        // The description role, not the title: failure messages wrap, and a
+        // paragraph set at the title's weight reads as shouting.
+        description: Text(widget.message),
+        trailing: hasLog
+            // Out of the selection: a drag across the banner should not pick
+            // up the button, and ⌘A should not paint it.
+            ? SelectionContainer.disabled(
+                child: UnaIconButton.ghost(
+                  size: UnaButtonSize.sm,
+                  semanticLabel: 'Copy error and output',
+                  tooltip: _copied ? 'Copied' : 'Copy error and output',
+                  icon: PhosphorIcon(
+                    _copied
+                        ? PhosphorIconsRegular.check
+                        : PhosphorIconsRegular.copy,
                   ),
+                  onPressed: _copy,
                 ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(widget.message, style: messageStyle)),
-                if (hasLog) ...[
-                  const SizedBox(width: 8),
-                  // Out of the selection: a drag across the banner should not
-                  // pick up the button, and ⌘A should not paint it.
-                  SelectionContainer.disabled(
-                    child: ShadTooltip(
-                      builder: (context) => Text(
-                        _copied ? 'Copied' : 'Copy error and output',
-                      ),
-                      child: ShadIconButton.ghost(
-                        semanticLabel: 'Copy error and output',
-                        width: lineHeight,
-                        height: lineHeight,
-                        padding: EdgeInsets.zero,
-                        iconSize: 14,
-                        icon: Icon(
-                          _copied ? LucideIcons.check : LucideIcons.copy,
+              )
+            : null,
+        bottom: hasLog
+            ? Padding(
+                padding: EdgeInsets.only(
+                  top: theme.layoutTheme.gap(GapSize.sm),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxHeight: ErrorBanner.logMaxHeight,
+                  ),
+                  child: SingleChildScrollView(
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(
+                        log,
+                        style: theme.textTheme.caption.copyWith(
+                          fontFamily: kMonoFont,
+                          height: 1.4,
                         ),
-                        onPressed: _copy,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            if (hasLog) ...[
-              const SizedBox(height: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxHeight: ErrorBanner.logMaxHeight,
-                ),
-                child: SingleChildScrollView(
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Text(
-                      log,
-                      style: theme.textTheme.muted.copyWith(
-                        fontFamily: kMonoFont,
-                        fontSize: 10.5,
-                        height: 1.4,
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ],
-        ),
+              )
+            : null,
       ),
     );
   }

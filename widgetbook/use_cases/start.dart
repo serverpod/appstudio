@@ -9,7 +9,7 @@ import 'package:appstudio/ui/start_page.dart';
 import 'package:appstudio/update/linux/appcast.dart';
 import 'package:appstudio/update/linux/linux_update_dialog.dart';
 import 'package:appstudio/update/linux/update_signals.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:widgetbook/widgetbook.dart';
 
 import '../fakes/project.dart';

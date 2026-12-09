@@ -1,12 +1,12 @@
 import 'package:appstudio/runner/runner_actions_view.dart';
-import 'package:appstudio/theme/app_theme.dart';
 import 'package:appstudio/ui/hot_restart_button.dart';
 import 'package:appstudio/ui/migration_commands.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shad/shad.dart';
+import 'package:una/una.dart';
 
 import '../../widgetbook/fakes/runner.dart';
+import '../support/una_test_app.dart';
 
 void main() {
   Future<void> pump(WidgetTester tester, Widget child) async {
@@ -14,23 +14,20 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ShadApp(
-        theme: buildLightTheme(),
-        home: Scaffold(body: Center(child: child)),
-      ),
+      testApp(Center(child: SizedBox(width: 200, child: child))),
     );
     await tester.pump();
   }
 
-  ShadIconButton hotRestart(WidgetTester tester) =>
-      tester.widget<ShadIconButton>(find.byType(ShadIconButton));
+  UnaButton hotRestart(WidgetTester tester) =>
+      tester.widget<UnaButton>(find.byType(UnaButton));
 
   group('hot restart button', () {
     testWidgets('sends the restart to the runner', (tester) async {
       final actions = FakeRunnerActions(delay: Duration.zero);
       await pump(tester, HotRestartButton(actions: actions));
 
-      await tester.tap(find.byIcon(LucideIcons.zap));
+      await tester.tap(find.byType(HotRestartButton));
       await tester.pumpAndSettle();
 
       expect(actions.calls, ['hotRestart']);
@@ -43,12 +40,11 @@ void main() {
         HotRestartButton(actions: FakeRunnerActions(canHotRestart: false)),
       );
 
-      // `enabled` drives the dimming; a null handler alone would not.
-      expect(hotRestart(tester).enabled, isFalse);
+      // una dims a button with no handler.
       expect(hotRestart(tester).onPressed, isNull);
     });
 
-    testWidgets('shows a spinner while restarting, and is held off',
+    testWidgets('is held off while restarting, with no spinner',
         (tester) async {
       await pump(
         tester,
@@ -57,8 +53,9 @@ void main() {
         ),
       );
 
-      expect(find.byType(ShadSpinner), findsOneWidget);
-      expect(hotRestart(tester).enabled, isFalse);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(UnaSpinner), findsNothing);
+      expect(hotRestart(tester).onPressed, isNull);
     });
   });
 
@@ -70,7 +67,7 @@ void main() {
       RunnerActionsView actions,
     ) =>
         Builder(
-          builder: (context) => ShadButton(
+          builder: (context) => UnaButton(
             onPressed: () => command(context, actions),
             child: const Text('Run'),
           ),
