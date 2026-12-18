@@ -4,6 +4,11 @@
 # derived from the pubspec version, and refreshes the "preview" entry in
 # downloads/macos.json.
 #
+# Each run uploads one architecture. That is the one this Mac builds, unless
+# --arch names the other. An Intel build goes beside the arm64 one in
+# releases/, and its pointer is downloads/macos-x86_64.json.
+# tool/lib/macos_arch.sh has the layout.
+#
 # This does NOT touch the appcast. The uploaded build is reachable through its
 # direct URL (printed at the end) so it can be tested on another Mac first;
 # `make promote` (tool/publish_appcast.sh) is what makes it the live
@@ -18,15 +23,19 @@
 #
 # Usage:
 #   tool/publish_dist.sh [--dry-run] [--bucket=NAME] [--allow-unnotarized]
+#                        [--arch=arm64|x86_64]
 #                        [--impersonate-service-account=SA]
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tool/lib/pubspec_version.sh
 source "$ROOT_DIR/tool/lib/pubspec_version.sh"
+# shellcheck source=tool/lib/macos_arch.sh
+source "$ROOT_DIR/tool/lib/macos_arch.sh"
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist/macos}"
 BUCKET="${BUCKET:-serverpod-appstudio-toolchain}"
-APPCAST_PATH="appcast/macos/appcast.xml"
+# distribute_macos.sh names the zip after the Mac that built it.
+ARCH="$(uname -m)"
 DRY_RUN=0
 ALLOW_UNNOTARIZED=0
 IMPERSONATE=""
@@ -36,10 +45,13 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --bucket=*) BUCKET="${arg#*=}" ;;
     --allow-unnotarized) ALLOW_UNNOTARIZED=1 ;;
+    --arch=*) ARCH="${arg#*=}" ;;
     --impersonate-service-account=*) IMPERSONATE="${arg#*=}" ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
+check_macos_arch "$ARCH"
+APPCAST_PATH="$(macos_appcast_path "$ARCH")"
 
 # shellcheck source=tool/lib/bucket_urls.sh
 source "$ROOT_DIR/tool/lib/bucket_urls.sh"
@@ -48,7 +60,6 @@ source "$ROOT_DIR/tool/lib/bucket_urls.sh"
 # See tool/lib/bucket_urls.sh.
 ORIGIN_BASE_URL="$(origin_base_url "$BUCKET")"
 PUBLIC_BASE_URL="$(public_base_url "$BUCKET")"
-ARCH="$(uname -m)"
 
 gcloud_storage() {
   if [[ -n "$IMPERSONATE" ]]; then
@@ -70,8 +81,8 @@ if [[ ! -f "$ZIP_PATH" ]]; then
   exit 1
 fi
 
-OBJECT_NAME="AppStudio-$APP_VERSION-$ARCH.zip"
-OBJECT_PATH="releases/macos/$APP_VERSION/b$BUILD_NUMBER/$OBJECT_NAME"
+OBJECT_PATH="$(macos_object_path "$APP_VERSION" "$BUILD_NUMBER" "$ARCH")"
+OBJECT_NAME="${OBJECT_PATH##*/}"
 
 echo "==> Publishing App Studio $APP_VERSION (build $BUILD_NUMBER, $ARCH)"
 echo "    from  $ZIP_PATH"
@@ -84,7 +95,7 @@ echo "    size  $(du -h "$ZIP_PATH" | awk '{print $1}')"
 # updates — and because objects are immutable it cannot be fixed by reuploading.
 # ---------------------------------------------------------------------------
 echo
-echo "==> Checking the build number is newer than everything in the appcast"
+echo "==> Checking the build number is newer than everything in the $ARCH appcast"
 PUBLISHED_MAX="$(published_max_build "$ORIGIN_BASE_URL$APPCAST_PATH")"
 echo "    pubspec build $BUILD_NUMBER, highest promoted $PUBLISHED_MAX"
 assert_build_is_newer "$BUILD_NUMBER" "$PUBLISHED_MAX"
@@ -132,6 +143,47 @@ fi
 if [[ -d "$UNPACKED_APP/Contents/Resources/toolchain" ]]; then
   echo "error: this build still embeds a toolchain — it came from a stale tree." >&2
   echo "Run 'make clean && make build'." >&2
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
+# The archive must be the architecture it is published as, and must update
+# from that architecture's feed. The object's name is all that tells a
+# download page or an appcast which Macs a zip is for, and a build that reads
+# the other feed is offered updates it cannot run. Neither can be fixed once
+# the object is up.
+#
+# The feed is read from the built Info.plist, which also catches the xcconfig
+# trap of a URL cut off at its "//" (macos/Runner/Configs/Sparkle.xcconfig).
+# It is always the CDN's, whatever bucket this upload goes to.
+# ---------------------------------------------------------------------------
+echo
+echo "==> Checking the architecture and the feed it updates from"
+APP_EXECUTABLE="$UNPACKED_APP/Contents/MacOS/$(
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
+    "$UNPACKED_APP/Contents/Info.plist" 2>/dev/null || true
+)"
+ZIP_ARCHS="$(lipo -archs "$APP_EXECUTABLE" 2>/dev/null || true)"
+echo "    archive is built for: ${ZIP_ARCHS:-unknown}"
+if [[ "$ZIP_ARCHS" != "$ARCH" ]]; then
+  echo "error: the archive is built for '${ZIP_ARCHS:-unknown}', not $ARCH alone." >&2
+  echo "It would be published as $OBJECT_NAME, for $(macos_arch_label "$ARCH") Macs." >&2
+  exit 1
+fi
+
+FEED_KEY="$(macos_feed_plist_key "$ARCH")"
+ZIP_FEED="$(
+  /usr/libexec/PlistBuddy -c "Print :$FEED_KEY" \
+    "$UNPACKED_APP/Contents/Info.plist" 2>/dev/null || true
+)"
+EXPECTED_FEED="$CDN_BASE_URL$APPCAST_PATH"
+echo "    updates from: ${ZIP_FEED:-nothing ($FEED_KEY is empty)}"
+if [[ "$ZIP_FEED" != "$EXPECTED_FEED" ]]; then
+  echo "error: an $ARCH build must update from" >&2
+  echo "  $EXPECTED_FEED" >&2
+  echo "which is where 'make promote' publishes it, but $FEED_KEY in this build is" >&2
+  echo "  ${ZIP_FEED:-empty}" >&2
+  echo "Check macos/Runner/Configs/Sparkle.xcconfig against tool/lib/macos_arch.sh." >&2
   exit 1
 fi
 
@@ -218,14 +270,18 @@ echo "    ok ($BYTES bytes)"
 
 # The website's "preview" pointer follows the newest upload.
 echo
-"$ROOT_DIR/tool/publish_downloads.sh" --bucket="$BUCKET" \
+"$ROOT_DIR/tool/publish_downloads.sh" --bucket="$BUCKET" --arch="$ARCH" \
   ${IMPERSONATE:+--impersonate-service-account="$IMPERSONATE"}
 
 echo
 echo "Uploaded, NOT yet in the appcast — existing installs are untouched."
 echo
-echo "Test this build on another Mac:"
+echo "Test this build on another $(macos_arch_label "$ARCH") Mac:"
 echo "  $PUBLIC_BASE_URL$OBJECT_PATH"
 echo
 echo "When it checks out, make it the live auto-update:"
-echo "  make promote"
+if [[ "$ARCH" == "$(uname -m)" ]]; then
+  echo "  make promote"
+else
+  echo "  make promote ARCH=$ARCH"
+fi

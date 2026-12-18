@@ -60,6 +60,12 @@ leaves the appcast alone — existing installs are not offered anything until
 `make promote`, which confirms interactively and then moves the **latest**
 entry up too.
 
+A Mac builds for its own architecture. On an Intel Mac the same commands
+release the Intel build, which has an appcast of its own and
+`downloads/macos-x86_64.json` as its pointer. `make promote ARCH=arm64` or
+`ARCH=x86_64` promotes the other architecture's uploaded build. CI releases
+both from every version bump, see `specs/release_ci.md`.
+
 `V=` also takes `patch`, `minor`, `major` or `build`. The version step picks a
 build counter that clears everything already published — the live appcast plus
 any upload still waiting for promotion — and the upload re-checks the appcast

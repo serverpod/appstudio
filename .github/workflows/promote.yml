@@ -21,6 +21,10 @@
 # already in its appcast is skipped, so promoting all after only one changed
 # is safe.
 #
+# macOS is two builds with a feed each, Apple silicon and Intel
+# (tool/lib/macos_arch.sh). `macos` promotes both, and `macos-arm64` or
+# `macos-x86_64` one of them, for when the other is not uploaded or not ready.
+#
 # One-time setup — secrets, environments, Google Cloud: see the release
 # specs/release_ci.md.
 name: Promote
@@ -37,7 +41,7 @@ on:
         required: true
         type: choice
         default: all
-        options: [all, macos, windows, linux]
+        options: [all, macos, macos-arm64, macos-x86_64, windows, linux]
 
 concurrency:
   group: release
@@ -59,6 +63,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       macos: ${{ steps.pick.outputs.macos }}
+      macos_x86_64: ${{ steps.pick.outputs.macos_x86_64 }}
       windows: ${{ steps.pick.outputs.windows }}
       linux: ${{ steps.pick.outputs.linux }}
     steps:
@@ -94,22 +99,27 @@ jobs:
           WANT: ${{ inputs.platforms }}
           M: ${{ steps.plan.outputs.macos }}
           MR: ${{ steps.plan.outputs.macos_reason }}
+          X: ${{ steps.plan.outputs.macos_x86_64 }}
+          XR: ${{ steps.plan.outputs.macos_x86_64_reason }}
           W: ${{ steps.plan.outputs.windows }}
           WR: ${{ steps.plan.outputs.windows_reason }}
           L: ${{ steps.plan.outputs.linux }}
           LR: ${{ steps.plan.outputs.linux_reason }}
         run: |
-          [[ "$WANT" == all || "$WANT" == macos ]] || M=skip
+          [[ "$WANT" == all || "$WANT" == macos || "$WANT" == macos-arm64 ]] || M=skip
+          [[ "$WANT" == all || "$WANT" == macos || "$WANT" == macos-x86_64 ]] || X=skip
           [[ "$WANT" == all || "$WANT" == windows ]] || W=skip
           [[ "$WANT" == all || "$WANT" == linux ]] || L=skip
           failed=0
-          [[ "$M" == error ]] && { echo "::error title=macOS cannot be promoted::$MR"; failed=1; }
+          [[ "$M" == error ]] && { echo "::error title=macOS (Apple silicon) cannot be promoted::$MR"; failed=1; }
+          [[ "$X" == error ]] && { echo "::error title=macOS (Intel) cannot be promoted::$XR"; failed=1; }
           [[ "$W" == error ]] && { echo "::error title=Windows cannot be promoted::$WR"; failed=1; }
           [[ "$L" == error ]] && { echo "::error title=Linux cannot be promoted::$LR"; failed=1; }
-          if [[ "$M" == skip && "$W" == skip && "$L" == skip && "$failed" == 0 ]]; then
-            echo "::notice title=Nothing to promote::macOS: $MR. Windows: $WR. Linux: $LR."
+          if [[ "$M" == skip && "$X" == skip && "$W" == skip && "$L" == skip && "$failed" == 0 ]]; then
+            echo "::notice title=Nothing to promote::macOS (Apple silicon): $MR. macOS (Intel): $XR. Windows: $WR. Linux: $LR."
           fi
           echo "macos=$M" >>"$GITHUB_OUTPUT"
+          echo "macos_x86_64=$X" >>"$GITHUB_OUTPUT"
           echo "windows=$W" >>"$GITHUB_OUTPUT"
           echo "linux=$L" >>"$GITHUB_OUTPUT"
           exit "$failed"
@@ -123,6 +133,9 @@ jobs:
           MB: ${{ steps.plan.outputs.macos_build }}
           MU: ${{ steps.plan.outputs.macos_url }}
           MR: ${{ steps.plan.outputs.macos_reason }}
+          X: ${{ steps.plan.outputs.macos_x86_64 }}
+          XU: ${{ steps.plan.outputs.macos_x86_64_url }}
+          XR: ${{ steps.plan.outputs.macos_x86_64_reason }}
           W: ${{ steps.plan.outputs.windows }}
           WB: ${{ steps.plan.outputs.windows_build }}
           WU: ${{ steps.plan.outputs.windows_url }}
@@ -139,15 +152,19 @@ jobs:
             echo
             echo "| Platform | Build | Action | Why | Uploaded build |"
             echo "|---|---|---|---|---|"
-            echo "| macOS | $MB | $M | $MR | ${MU:+<$MU>} |"
+            echo "| macOS (Apple silicon) | $MB | $M | $MR | ${MU:+<$MU>} |"
+            echo "| macOS (Intel) | $MB | $X | $XR | ${XU:+<$XU>} |"
             echo "| Windows | $WB | $W | $WR | ${WU:+<$WU>} |"
             echo "| Linux | $LB | $L | $LR | ${LU:+<$LU>} |"
           } >>"$GITHUB_STEP_SUMMARY"
 
+  # Both macOS feeds, from the one runner and with the one Sparkle key.
+  # Promoting an Intel build needs no Intel Mac: generate_appcast reads the
+  # zip, it does not run it.
   macos:
     name: macos (appcast)
     needs: plan
-    if: needs.plan.outputs.macos == 'promote'
+    if: needs.plan.outputs.macos == 'promote' || needs.plan.outputs.macos_x86_64 == 'promote'
     runs-on: macos-latest
     timeout-minutes: 30
     environment: production
@@ -169,15 +186,26 @@ jobs:
       # one inside it), readable only by this user, and deleted at the end of
       # the step whatever happens. Its public half is checked against the key
       # the app ships before anything is signed.
-      - name: Promote into the appcast
+      #
+      # One architecture after the other, each into its own feed. If the
+      # second fails, run Promote again. The plan then finds the first
+      # already in its appcast and skips it.
+      - name: Promote into the appcasts
         env:
           SPARKLE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}
+          ARM64: ${{ needs.plan.outputs.macos }}
+          X86_64: ${{ needs.plan.outputs.macos_x86_64 }}
         run: |
           [[ -n "$SPARKLE_KEY" ]] || { echo "::error::secret SPARKLE_ED25519_PRIVATE_KEY is not set"; exit 1; }
           export SPARKLE_ED_KEY_FILE="$RUNNER_TEMP/sparkle_ed25519.key"
           (umask 077; printf '%s\n' "$SPARKLE_KEY" >"$SPARKLE_ED_KEY_FILE")
           trap 'rm -f "$SPARKLE_ED_KEY_FILE"' EXIT
-          ./tool/publish_appcast.sh --bucket="$BUCKET"
+          if [[ "$ARM64" == promote ]]; then
+            ./tool/publish_appcast.sh --bucket="$BUCKET" --arch=arm64
+          fi
+          if [[ "$X86_64" == promote ]]; then
+            ./tool/publish_appcast.sh --bucket="$BUCKET" --arch=x86_64
+          fi
 
   windows:
     name: windows (appcast)

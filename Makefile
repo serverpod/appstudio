@@ -23,6 +23,12 @@
 #   make publish           Upload the built zip + refresh downloads/macos.json
 #   make build_debug       Unsigned zip, local only
 #
+# A Mac builds for its own architecture, so these release the Apple silicon
+# build from an Apple silicon Mac and the Intel build from an Intel one, each
+# into its own appcast and downloads pointer (tool/lib/macos_arch.sh). CI
+# releases both. `make promote ARCH=x86_64` (or ARCH=arm64) promotes the other
+# architecture's uploaded build, and `make publish` takes ARCH the same way.
+#
 # Linux:
 #   make appimage          Release build packed as an AppImage in dist/linux
 #
@@ -33,6 +39,9 @@ SHELL := /bin/bash
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 CEF_STAMP := $(ROOT)/packages/webview_cef/macos/third/cef/version.txt
+# ARCH=arm64 or ARCH=x86_64 on `make publish` and `make promote` picks the
+# other macOS architecture. Unset, the scripts take this Mac's.
+ARCH_FLAG := $(if $(ARCH),--arch=$(ARCH))
 
 .PHONY: help start deps ensure_deps widgetbook start_driver widgetbook_driver \
         clean clean_all \
@@ -54,6 +63,8 @@ help:
 	@echo "                         download; existing installs are NOT updated yet."
 	@echo "  make promote           Put the uploaded build in the appcast —"
 	@echo "                         auto-update goes live for every install"
+	@echo "                         for this Mac's architecture. ARCH=arm64 or"
+	@echo "                         ARCH=x86_64 promotes the other one."
 	@echo ""
 	@echo "  make set_version V=…   Set the version and bump both build counters"
 	@echo "  make build             Signed + notarized zip in dist/, no upload"
@@ -189,8 +200,9 @@ build_debug: ensure_deps
 # Upload the built zip to the immutable releases/ path and point the
 # downloads/macos.json "preview" entry at it. Does NOT touch the appcast.
 # Safe to re-run: an upload of identical bytes is recognised and skipped.
+# ARCH names the other architecture's zip, if dist/macos holds one.
 publish:
-	cd "$(ROOT)" && ./tool/publish_dist.sh
+	cd "$(ROOT)" && ./tool/publish_dist.sh $(ARCH_FLAG)
 
 # The whole first half in one action: set the version, build, upload.
 release: set_version
@@ -200,11 +212,15 @@ release: set_version
 # The second half: add the uploaded build to the Sparkle appcast, after which
 # every installed copy is offered it. Asks first — this is the step that
 # reaches users, and it cannot be taken back (build numbers never repeat).
+#
+# It promotes this Mac's architecture. ARCH=arm64 or ARCH=x86_64 promotes the
+# other one, which needs no Mac of that kind.
 promote:
-	@grep '^version:' "$(ROOT)/pubspec.yaml" | sed 's/^version: */  about to promote: /'
+	@grep '^version:' "$(ROOT)/pubspec.yaml" \
+		| sed 's/^version: */  about to promote: /; s/$$/ ($(or $(ARCH),$(shell uname -m)))/'
 	@read -r -p "Make this build the live auto-update for every install? [y/N] " a; \
 		[[ $$a == [yY]* ]] || { echo "aborted"; exit 1; }
-	cd "$(ROOT)" && ./tool/publish_appcast.sh
+	cd "$(ROOT)" && ./tool/publish_appcast.sh $(ARCH_FLAG)
 
 # ---------------------------------------------------------------------------
 # Linux

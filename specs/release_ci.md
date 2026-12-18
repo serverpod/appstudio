@@ -5,7 +5,7 @@ Mac, with the same scripts and the same gates.
 
 | Workflow | Runs | Does | Reaches users |
 |---|---|---|---|
-| `release.yml` | after CI passes on a push to `main`, or by hand | builds, signs and notarizes macOS; builds Windows and signs it with Azure Artifact Signing; builds the Linux AppImage; uploads all three, preview only | no |
+| `release.yml` | after CI passes on a push to `main`, or by hand | builds, signs and notarizes macOS, once for Apple silicon and once for Intel; builds Windows and signs it with Azure Artifact Signing; builds the Linux AppImage; uploads them all, preview only | no |
 | `promote.yml` | by hand only, after a reviewer approves | adds the uploaded builds to the appcasts | yes |
 
 ## When something is uploaded
@@ -13,8 +13,12 @@ Mac, with the same scripts and the same gates.
 **On every push to `main` that names a build that is not in the bucket yet.**
 `tool/release_plan.sh` checks it for each platform:
 
-- macOS: `pubspec.yaml`'s `version: X.Y.Z+N`, object
+- macOS on Apple silicon: `pubspec.yaml`'s `version: X.Y.Z+N`, object
   `releases/macos/X.Y.Z/bN/AppStudio-X.Y.Z-arm64.zip`.
+- macOS on Intel: the same `X.Y.Z+N`, object
+  `releases/macos/X.Y.Z/bN/AppStudio-X.Y.Z-x86_64.zip`, checked against the
+  Intel appcast and `downloads/macos-x86_64.json` (see *macOS on Intel*
+  below).
 - Windows: the same `X.Y.Z` plus `windows/release.json`'s `build`, object
   `releases/windows/X.Y.Z/bN/AppStudio-X.Y.Z-x64-setup.exe`.
 - Linux: the same `X.Y.Z+N` as macOS (Linux has no counter of its own,
@@ -56,11 +60,13 @@ platform's appcast and download manifest, so neither can repeat. Linux
 carries pubspec's number, so the pubspec number clears the Linux appcast and
 `downloads/linux.json` as well: a Linux upload can get ahead of macOS when
 the macOS job fails after it, and a number handed out again would make
-Release skip Linux for the new commit.
+Release skip Linux for the new commit. The Intel macOS build carries
+pubspec's number in the same way, so the Intel appcast and
+`downloads/macos-x86_64.json` are cleared too.
 
 Watch **Actions → Release**. Its summary shows the direct download URL of each
-upload. Install those builds on a clean Mac, a clean PC and a clean Ubuntu
-24.04 or newer. When they check out, run **Actions → Promote → Run
+upload. Install those builds on a clean Apple silicon Mac, a clean Intel Mac,
+a clean PC and a clean Ubuntu 24.04 or newer. When they check out, run **Actions → Promote → Run
 workflow** on `main`, type `1.2.3`, and approve the `production` deployment.
 
 **Windows is skipped until `windows/release.json` has `appcastUrl` and
@@ -70,8 +76,9 @@ installed it would stay on it. Steps 4 and 5 below set them.
 
 **Testing the signing setup without a release:** run **Actions → Release →
 Run workflow** with *test_macos_build* ticked. It builds, signs and notarizes
-macOS, then keeps the zip as a run artifact for 7 days. It uploads nothing and
-needs no Google Cloud access. *test_windows_build* does the same for Windows:
+macOS for both architectures, then keeps the zips as run artifacts
+(`macos-test-build-arm64` and `macos-test-build-x86_64`) for 7 days. It
+uploads nothing and needs no Google Cloud access. *test_windows_build* does the same for Windows:
 it builds, signs and verifies the installer, and keeps it as
 `windows-test-build`. Download it on a clean PC and check that Windows names the
 publisher: in SmartScreen's prompt, if one shows, and under the file's
@@ -85,14 +92,19 @@ uploaded and newer than its appcast; a platform already promoted is skipped.
 The plan job ends before anyone is asked to approve if a platform you asked
 for cannot be promoted.
 
-Platforms is `all` by default, or one of `macos`, `windows`, `linux`. The
+Platforms is `all` by default, or one of `macos`, `macos-arm64`,
+`macos-x86_64`, `windows`, `linux`. `macos` is both macOS architectures. Pick
+one of the two when the other is not uploaded or not ready, since a platform
+that was asked for and cannot be promoted stops the run. The
 `macos`, `windows` and `linux` jobs then wait for a `production` reviewer.
 Once approved, they run:
 
-- `tool/publish_appcast.sh` with `SPARKLE_ED_KEY_FILE` set. It checks the key's
+- `tool/publish_appcast.sh` with `SPARKLE_ED_KEY_FILE` set, once per macOS
+  architecture, each into its own feed. It checks the key's
   public half against `SPARKLE_PUBLIC_ED_KEY` in `Sparkle.xcconfig` (derived
   by `tool/lib/eddsa_public_key.py`, since there is no Keychain to ask), then
-  signs with `generate_appcast --ed-key-file`.
+  signs with `generate_appcast --ed-key-file`. Both run on the one Apple
+  silicon runner, with the one Sparkle key.
 - `tool/windows/promote_release.ps1`. It checks the key against
   `eddsaPublicKey` in `windows/release.json` (`winsparkle-tool public-key`), and
   checks the new signature against that same public key (`winsparkle-tool
@@ -127,6 +139,52 @@ exact `git tag … && git push` command in the run summary, and the run stays
 green, since the release is live. Making it automatic would take a personal
 access token or GitHub App with workflow-write rights, which is a standing
 credential that can rewrite workflows. That isn't worth it for a rare case.
+
+## macOS on Intel
+
+The Intel build is a second macOS build, not a slice of the first. CEF ships
+per architecture and its podspec builds for the host alone, so each
+architecture is built on a runner of its own kind: `arm64` on `macos-latest`,
+`x86_64` on `macos-15-intel`. The plan job writes the matrix the `macos` job
+runs from, and leaves out an architecture that has nothing to do.
+
+Everything that differs between the two is in `tool/lib/macos_arch.sh`:
+
+| | Apple silicon | Intel |
+|---|---|---|
+| Zip | `AppStudio-X.Y.Z-arm64.zip` | `AppStudio-X.Y.Z-x86_64.zip`, same folder |
+| Appcast | `appcast/macos/appcast.xml` | `appcast/macos-x86_64/appcast.xml` |
+| Pointer | `downloads/macos.json` | `downloads/macos-x86_64.json` |
+
+They share the version, the build number and the Sparkle key, so the Intel
+build needs **no new secret**. It needs **no Google Cloud change** either. The
+bucket roles in step 6 are scoped by prefix (`releases/`, `appcast/`,
+`downloads/`), and the Intel paths sit under those.
+
+The feeds are separate because Sparkle can require Apple silicon of an item
+but cannot require Intel. An Intel item in the arm64 feed would be offered to
+every Apple silicon install. Each build has its own feed compiled in, and
+`tool/publish_dist.sh` checks that before it uploads: the zip's executable
+must be built for the architecture it is named for, and the feed in its
+`Info.plist` must be that architecture's.
+
+Three things to know before the first Intel release:
+
+- **Land it together with a version bump** (`make set_version V=…`). Nothing
+  Intel is in the bucket yet, so the first Release run after this is on `main`
+  uploads an Intel build of whatever pubspec names. Without a bump that is the
+  version Apple silicon already shipped, built from later code.
+- **The website needs a second link.** `downloads/macos-x86_64.json` has the
+  shape of `downloads/macos.json`. Nothing reads it until the download page
+  does.
+- **`macos-15-intel` is the last Intel image GitHub hosts.** It is retired
+  with macOS 15, in fall 2027. After that the Intel build needs a self-hosted
+  Intel Mac or a cross-build from Apple silicon, which the podspec and
+  `download_cef.sh` do not do today.
+
+On a Mac, the scripts take that Mac's architecture. `make release` on an Intel
+Mac releases the Intel build, and `make promote ARCH=arm64` promotes the other
+one from there.
 
 ## One-time setup
 
@@ -491,6 +549,20 @@ setup with *test_windows_build* (above).
 - **The plan says "is not uploaded, but builds up to N already are".** The
   commit's build number is taken. Run `make set_version V=…`, or raise
   Windows's `build`, and push.
+- **The Intel macOS job waits for a runner and never starts.** GitHub has
+  retired `macos-15-intel`, or renamed it. The label is in the plan job's
+  *macOS builds* step in `release.yml`. See *macOS on Intel*.
+- **macOS upload: "the archive is built for …, not … alone".** The runner
+  built another architecture than the job planned, or the build came out
+  universal. Nothing was uploaded.
+- **macOS upload: "an x86_64 build must update from …".** The feed in the
+  built `Info.plist` is not the Intel appcast. `SPARKLE_FEED_URL_X86_64` in
+  `Sparkle.xcconfig` and `macos_appcast_path` in `tool/lib/macos_arch.sh`
+  must name the same path. A URL that reads `https:` was cut off at its `//`,
+  which an xcconfig treats as a comment.
+- **macOS promote: "the live feed is not an x86_64 feed".** The script was
+  about to put one architecture's zip into the other's appcast. Fix the
+  path, never the check.
 - **codesign: "unable to build chain" or "no identity found".** The `.p12` has
   no private key, or it is a different certificate type. The keychain step
   names the identity it expected.

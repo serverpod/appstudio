@@ -201,6 +201,8 @@ void main() {
       String downloadsUrl = 'file:///nonexistent/macos.json',
       String linuxAppcastUrl = 'file:///nonexistent/linux.xml',
       String linuxDownloadsUrl = 'file:///nonexistent/linux.json',
+      String intelAppcastUrl = 'file:///nonexistent/macos-x86_64.xml',
+      String intelDownloadsUrl = 'file:///nonexistent/macos-x86_64.json',
     }) async {
       final result = await Process.run(
         '/bin/bash',
@@ -211,6 +213,8 @@ void main() {
           'DOWNLOADS_URL': downloadsUrl,
           'LINUX_APPCAST_URL': linuxAppcastUrl,
           'LINUX_DOWNLOADS_URL': linuxDownloadsUrl,
+          'MACOS_X86_64_APPCAST_URL': intelAppcastUrl,
+          'MACOS_X86_64_DOWNLOADS_URL': intelDownloadsUrl,
         },
       );
       return (
@@ -306,6 +310,45 @@ void main() {
         pubspec: pubspec,
         appcastUrl: feed,
         linuxAppcastUrl: 'file://${linux.path}',
+      );
+      expect(code, 0);
+      expect(text, contains('version: 1.0.1+13'));
+    });
+
+    test('clears a build only the Intel macOS feeds have seen', () async {
+      // The Intel build carries pubspec's counter in a feed and a pointer of
+      // its own. When the arm64 job fails after the Intel one uploaded b9,
+      // only the Intel pointer knows b9; handing it out again would make
+      // Release skip the Intel build for the new commit.
+      final pubspec = await pubspecWith('1.0.0+8');
+      final feed = await appcastWith([7]);
+      final intel = File(p.join(tmp.path, 'macos-x86_64.json'));
+      await intel.writeAsString(
+        '{"latest": {"build": 7}, "preview": {"build": 9}}',
+      );
+      final (code, text, _) = await run(
+        'build',
+        pubspec: pubspec,
+        appcastUrl: feed,
+        intelDownloadsUrl: 'file://${intel.path}',
+      );
+      expect(code, 0);
+      expect(text, contains('version: 1.0.0+10'));
+    });
+
+    test('clears a build in the Intel macOS appcast', () async {
+      final pubspec = await pubspecWith('1.0.0+7');
+      final feed = await appcastWith([7]);
+      final intel = File(p.join(tmp.path, 'macos-x86_64.xml'));
+      await intel.writeAsString(
+        '<rss><channel><item><sparkle:version>12</sparkle:version>'
+        '<enclosure url="https://example.com/a.zip"/></item></channel></rss>',
+      );
+      final (code, text, _) = await run(
+        'patch',
+        pubspec: pubspec,
+        appcastUrl: feed,
+        intelAppcastUrl: 'file://${intel.path}',
       );
       expect(code, 0);
       expect(text, contains('version: 1.0.1+13'));

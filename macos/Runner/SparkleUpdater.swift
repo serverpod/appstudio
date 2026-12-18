@@ -40,16 +40,36 @@ final class SparkleUpdater: NSObject {
 
   private var updater: SPUUpdater? { controller?.updater }
 
-  /// True when the bundle carries a feed URL. Debug builds deliberately do
-  /// not, so the menu item greys out instead of failing on use.
-  private var isConfigured: Bool {
+  /// The Info.plist key holding the feed this build updates from.
+  ///
+  /// The two architectures ship as separate builds with separate feeds.
+  /// `SUFeedURL` is the Apple silicon one, which every copy installed before
+  /// there was an Intel build polls, and whose items are arm64-only. An Intel
+  /// build must never read it. Sparkle would find nothing it can install
+  /// there, or install a build that cannot start on this Mac. So the slice
+  /// decides, at compile time, and an Intel build under Rosetta stays Intel.
+  #if arch(x86_64)
+    private static let feedKey = "AppStudioIntelFeedURL"
+  #else
+    private static let feedKey = "SUFeedURL"
+  #endif
+
+  /// The feed from the signed bundle, or nil when it carries none.
+  private var feedURL: String? {
     guard
-      let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
-    else { return false }
-    // The xcconfig substitutes an empty string when SPARKLE_FEED_URL is unset,
-    // which Sparkle would otherwise treat as a malformed URL at check time.
-    return !feed.trimmingCharacters(in: .whitespaces).isEmpty
+      let feed = Bundle.main.object(forInfoDictionaryKey: Self.feedKey) as? String
+    else { return nil }
+    // The xcconfig substitutes an empty string when the feed is unset, which
+    // Sparkle would otherwise treat as a malformed URL at check time.
+    let trimmed = feed.trimmingCharacters(in: .whitespaces)
+    return trimmed.isEmpty ? nil : trimmed
   }
+
+  /// True when the bundle carries a feed URL for this architecture. Debug
+  /// builds deliberately do not, so the menu item greys out instead of failing
+  /// on use. An Intel build without its own feed reports the same, rather
+  /// than falling back to the Apple silicon one.
+  private var isConfigured: Bool { feedURL != nil }
 
   func start(_ flutterController: FlutterViewController) {
     let channel = FlutterMethodChannel(
@@ -208,8 +228,15 @@ extension SparkleUpdater: SPUUpdaterDelegate {
   }
 
   func feedURLString(for updater: SPUUpdater) -> String? {
-    // Let Sparkle read SUFeedURL from Info.plist. Not duplicating it here keeps
-    // the signed bundle the single source of truth for where updates come from.
-    nil
+    #if arch(x86_64)
+      // The Intel feed, still from the signed bundle's Info.plist. Sparkle
+      // only reads SUFeedURL by itself, and that is the Apple silicon feed.
+      return feedURL
+    #else
+      // Let Sparkle read SUFeedURL from Info.plist. Not duplicating it here
+      // keeps the signed bundle the single source of truth for where updates
+      // come from.
+      return nil
+    #endif
   }
 }

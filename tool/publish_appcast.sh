@@ -19,6 +19,12 @@
 # old flow re-downloaded and re-signed every published release on every run,
 # which was N×350 MB of work to say something about one build.
 #
+# Each run promotes one architecture into that architecture's own feed. It is
+# this Mac's unless --arch names the other, which works from either kind of
+# Mac, because promoting reads the zip and never runs it. Both feeds are
+# signed with the one Sparkle key. tool/lib/macos_arch.sh has the layout, and
+# why an Intel build must never go into the arm64 feed.
+#
 # CI has no login Keychain holding the key. There, SPARKLE_ED_KEY_FILE names a
 # file holding the private key (what `generate_keys -x` exports), outside the
 # repo, and both the key check and the signing read it instead
@@ -26,15 +32,17 @@
 #
 # Usage:
 #   [SPARKLE_ED_KEY_FILE=<key file>] \
-#   tool/publish_appcast.sh [--dry-run] [--bucket=NAME]
+#   tool/publish_appcast.sh [--dry-run] [--bucket=NAME] [--arch=arm64|x86_64]
 #                           [--impersonate-service-account=SA]
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tool/lib/pubspec_version.sh
 source "$ROOT_DIR/tool/lib/pubspec_version.sh"
+# shellcheck source=tool/lib/macos_arch.sh
+source "$ROOT_DIR/tool/lib/macos_arch.sh"
 BUCKET="${BUCKET:-serverpod-appstudio-toolchain}"
-APPCAST_PATH="appcast/macos/appcast.xml"
+ARCH="$(uname -m)"
 DRY_RUN=0
 IMPERSONATE=""
 
@@ -42,10 +50,13 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --bucket=*) BUCKET="${arg#*=}" ;;
+    --arch=*) ARCH="${arg#*=}" ;;
     --impersonate-service-account=*) IMPERSONATE="${arg#*=}" ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
+check_macos_arch "$ARCH"
+APPCAST_PATH="$(macos_appcast_path "$ARCH")"
 
 # shellcheck source=tool/lib/bucket_urls.sh
 source "$ROOT_DIR/tool/lib/bucket_urls.sh"
@@ -150,13 +161,12 @@ echo "==> Signing key matches the one shipped in the app"
 # already be uploaded (make publish); this script never uploads archives.
 # ---------------------------------------------------------------------------
 read -r APP_VERSION BUILD_NUMBER <<<"$(read_pubspec_version "$ROOT_DIR/pubspec.yaml")"
-ARCH="$(uname -m)"
-OBJECT_NAME="AppStudio-$APP_VERSION-$ARCH.zip"
-OBJECT_PATH="releases/macos/$APP_VERSION/b$BUILD_NUMBER/$OBJECT_NAME"
+OBJECT_PATH="$(macos_object_path "$APP_VERSION" "$BUILD_NUMBER" "$ARCH")"
+OBJECT_NAME="${OBJECT_PATH##*/}"
 NEW_URL="$PUBLIC_BASE_URL$OBJECT_PATH"
 
 echo
-echo "==> Promoting App Studio $APP_VERSION (build $BUILD_NUMBER) into the appcast"
+echo "==> Promoting App Studio $APP_VERSION (build $BUILD_NUMBER, $ARCH) into $APPCAST_PATH"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -180,7 +190,7 @@ if [[ "$HAVE_FEED" == "1" ]] \
   if [[ "$DRY_RUN" != "1" ]]; then
     # Re-running after a half-finished promote: make sure the downloads
     # pointer caught up too.
-    "$ROOT_DIR/tool/publish_downloads.sh" --bucket="$BUCKET" \
+    "$ROOT_DIR/tool/publish_downloads.sh" --bucket="$BUCKET" --arch="$ARCH" \
       ${IMPERSONATE:+--impersonate-service-account="$IMPERSONATE"}
   fi
   exit 0
@@ -255,9 +265,11 @@ fi
 # live feed. Existing items pass through untouched.
 FEED="$WORK/merged.xml"
 python3 - "$GENERATED" "$EXISTING" "$FEED" \
-  "$PUBLIC_BASE_URL$OBJECT_NAME" "$NEW_URL" "$BUILD_NUMBER" "$HAVE_FEED" <<'PY'
+  "$PUBLIC_BASE_URL$OBJECT_NAME" "$NEW_URL" "$BUILD_NUMBER" "$HAVE_FEED" \
+  "$ARCH" <<'PY'
 import re, sys
-gen_path, old_path, out_path, flat_url, real_url, build, have_feed = sys.argv[1:8]
+(gen_path, old_path, out_path, flat_url, real_url, build, have_feed,
+ arch) = sys.argv[1:9]
 
 with open(gen_path) as f:
     generated = f.read()
@@ -279,10 +291,26 @@ urls = re.findall(r'url="([^"]+)"', item)
 if urls != [real_url]:
     sys.exit("error: the item references URLs this script does not publish:\n  "
              + "\n  ".join(urls))
+# generate_appcast marks an item arm64-only when the bundle inside the zip
+# has no Intel slice. On an Intel item that means the zip in the bucket is
+# not an Intel build, and no Intel Mac would ever be offered it.
+requires = re.search(
+    r"<sparkle:hardwareRequirements>([^<]*)</sparkle:hardwareRequirements>", item)
+if arch == "x86_64" and requires and "arm64" in requires.group(1):
+    sys.exit("error: the zip published as an Intel build needs Apple silicon")
 
 if have_feed == "1":
     with open(old_path) as f:
         old = f.read()
+    # One architecture per feed. Every install reading this feed is offered
+    # its newest item, so a single zip of the other architecture here would
+    # reach all of them.
+    foreign = [u for u in re.findall(r'url="([^"]+)"', old)
+               if not u.endswith(f"-{arch}.zip")]
+    if foreign:
+        more = f"\n  and {len(foreign) - 3} more" if len(foreign) > 3 else ""
+        sys.exit(f"error: the live feed is not an {arch} feed. It serves:\n  "
+                 + "\n  ".join(foreign[:3]) + more)
     # Newest first, matching what generate_appcast itself writes.
     if "<item>" in old:
         merged = old.replace("<item>", item + "\n        <item>", 1)
@@ -403,9 +431,10 @@ echo "    ok $NEW_URL"
 
 # The download page's "latest" pointer follows the appcast; catch it up.
 echo
-"$ROOT_DIR/tool/publish_downloads.sh" --bucket="$BUCKET" \
+"$ROOT_DIR/tool/publish_downloads.sh" --bucket="$BUCKET" --arch="$ARCH" \
   ${IMPERSONATE:+--impersonate-service-account="$IMPERSONATE"}
 
 echo
 echo "Published: $PUBLIC_BASE_URL$APPCAST_PATH"
-echo "App Studio $APP_VERSION (build $BUILD_NUMBER) is now live for auto-update."
+echo "App Studio $APP_VERSION (build $BUILD_NUMBER) is now live for auto-update" \
+  "on $(macos_arch_label "$ARCH") Macs."

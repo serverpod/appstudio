@@ -21,6 +21,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/tool/lib/pubspec_version.sh"
 # shellcheck source=tool/lib/bucket_urls.sh
 source "$ROOT_DIR/tool/lib/bucket_urls.sh"
+# shellcheck source=tool/lib/macos_arch.sh
+source "$ROOT_DIR/tool/lib/macos_arch.sh"
 
 # Overridable so the test suite can drive this against a temp pubspec and a
 # local feed instead of the real bucket.
@@ -41,6 +43,11 @@ DOWNLOADS_URL="${DOWNLOADS_URL:-$(origin_base_url "$BUCKET")downloads/macos.json
 # would make Release skip Linux for the new commit, its sidecar being there.
 LINUX_APPCAST_URL="${LINUX_APPCAST_URL:-$(origin_base_url "$BUCKET")appcast/linux/appcast.xml}"
 LINUX_DOWNLOADS_URL="${LINUX_DOWNLOADS_URL:-$(origin_base_url "$BUCKET")downloads/linux.json}"
+# The Intel macOS build carries this counter too, in a feed and a pointer of
+# its own (tool/lib/macos_arch.sh), and can get ahead in the same way. Its job
+# can upload build N while the arm64 one fails.
+MACOS_X86_64_APPCAST_URL="${MACOS_X86_64_APPCAST_URL:-$(origin_base_url "$BUCKET")$(macos_appcast_path x86_64)}"
+MACOS_X86_64_DOWNLOADS_URL="${MACOS_X86_64_DOWNLOADS_URL:-$(origin_base_url "$BUCKET")$(macos_downloads_path x86_64)}"
 
 if [[ $# -ne 1 ]]; then
   sed -n '11,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -81,6 +88,8 @@ fi
 PUBLISHED_MAX="$(release_max_build "$APPCAST_URL" "$DOWNLOADS_URL")"
 LINUX_MAX="$(release_max_build "$LINUX_APPCAST_URL" "$LINUX_DOWNLOADS_URL")"
 [[ "$LINUX_MAX" -gt "$PUBLISHED_MAX" ]] && PUBLISHED_MAX="$LINUX_MAX"
+INTEL_MAX="$(release_max_build "$MACOS_X86_64_APPCAST_URL" "$MACOS_X86_64_DOWNLOADS_URL")"
+[[ "$INTEL_MAX" -gt "$PUBLISHED_MAX" ]] && PUBLISHED_MAX="$INTEL_MAX"
 NEW_BUILD="$CUR_BUILD"
 [[ "$PUBLISHED_MAX" -gt "$NEW_BUILD" ]] && NEW_BUILD="$PUBLISHED_MAX"
 NEW_BUILD="$((NEW_BUILD + 1))"

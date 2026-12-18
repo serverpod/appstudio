@@ -1082,6 +1082,55 @@ served with `max-age=60`, and derived entirely from published state by
 `tool/publish_downloads.sh` — both publish scripts re-run it, so it never
 needs running by hand and is always safe to re-run.
 
+### Two macOS builds, Apple silicon and Intel
+
+CEF ships per architecture and its podspec builds for the host alone, so a Mac
+builds only its own: `arm64` on Apple silicon, `x86_64` on Intel. The two
+builds share pubspec's version, its `+N` and the Sparkle key.
+`tool/lib/macos_arch.sh` holds everything that differs, and every script takes
+its paths from there:
+
+| | `arm64` | `x86_64` |
+|---|---|---|
+| Zip | `releases/macos/<v>/b<n>/AppStudio-<v>-arm64.zip` | `AppStudio-<v>-x86_64.zip`, same folder |
+| Appcast | `appcast/macos/appcast.xml` | `appcast/macos-x86_64/appcast.xml` |
+| Pointer | `downloads/macos.json` | `downloads/macos-x86_64.json` |
+| Feed key in `Info.plist` | `SUFeedURL` | `AppStudioIntelFeedURL` |
+
+- **Two feeds, because Sparkle cannot require Intel.** `generate_appcast`
+  marks an arm64-only bundle with `sparkle:hardwareRequirements`, and Sparkle
+  2.9.5 knows no requirement but `arm64`. An Intel item in the arm64 feed
+  would be offered to every Apple silicon install. Between two items of one
+  build number Sparkle takes whichever comes first in the file.
+- **The arm64 paths name no architecture, and never will.** Every copy
+  installed before there was an Intel build has that feed compiled in, and
+  the website reads that pointer.
+- **The compiled slice picks the feed** (`SparkleUpdater.feedKey`, under
+  `#if arch(x86_64)`). Sparkle reads `SUFeedURL` by itself, so an Intel build
+  hands it `AppStudioIntelFeedURL` through `feedURLString(for:)`. An Intel
+  build with no Intel feed reports updates as unavailable. It does not fall
+  back to the arm64 feed, where nothing it can run is published. An Intel
+  build running under Rosetta stays on the Intel feed.
+- **The scripts take this Mac's architecture** (`uname -m`) unless told
+  otherwise. `publish_dist.sh`, `publish_appcast.sh` and
+  `publish_downloads.sh` accept `--arch=arm64|x86_64`, and `make publish` and
+  `make promote` pass `ARCH=` on. Promoting reads the zip and never runs it,
+  so `make promote ARCH=arm64` works from an Intel Mac. Before the feeds were
+  split, `make promote` on an Intel Mac would have put an Intel zip into the
+  arm64 feed.
+- **Three checks keep the two apart.** `publish_dist.sh` unpacks the zip and
+  refuses one whose executable is not built for exactly the architecture it
+  is named for (`lipo -archs`), or whose feed key is not the CDN URL of that
+  architecture's appcast. That second check reads the built `Info.plist`, so
+  it also catches the xcconfig `//` trap. `publish_appcast.sh` refuses to
+  insert into a feed that already serves another architecture's zip, and
+  refuses an Intel item that `generate_appcast` marked arm64-only.
+  `test/tool/macos_arch_test.dart` checks that `Sparkle.xcconfig`,
+  `Info.plist` and `SparkleUpdater.swift` name the paths and keys the scripts
+  use.
+- **The website needs `downloads/macos-x86_64.json` for an Intel link.** It
+  has the same shape as `downloads/macos.json`.
+
 Defaults, all overridable from the environment: bundle id
 `dev.serverpod.appstudio`, team Serverpod AB (`WK2NRY4GS4`),
 `SIGN_IDENTITY="Developer ID Application: Serverpod AB (WK2NRY4GS4)"`,
@@ -1138,6 +1187,15 @@ full rationale are in `specs/release_ci.md`.
   Mac). **Windows is built in Release itself and signed with Azure Artifact
   Signing** (see Windows → Code signing); CI's own installer stays unsigned
   and is only a gate.
+- **macOS is one job per architecture.** The plan job turns the two macOS
+  plans into a matrix (`macos_matrix`) holding only the architectures with
+  something to do. `arm64` builds on `macos-latest` and `x86_64` on
+  `macos-15-intel`, each checking `uname -m` against its plan first. That
+  Intel image is the last one GitHub hosts and goes away with macOS 15 in
+  fall 2027. After that an Intel build needs a self-hosted Intel Mac, or a
+  cross-build that does not exist today. Promote signs both feeds in one job
+  on an Apple silicon runner, and its `platforms` input takes `macos` for
+  both or `macos-arm64` / `macos-x86_64` for one.
 - **Windows is skipped while `windows/release.json` lacks `appcastUrl` or
   `eddsaPublicKey`, and Linux while `linux/release.json` does.** A build
   without them never checks for updates.
@@ -1186,14 +1244,21 @@ checkout. `publish_dist.sh` re-checks the appcast gate before uploading. All
 of it shares `tool/lib/pubspec_version.sh`;
 `test/tool/version_gate_test.dart` covers it.
 
+**The Intel macOS build and Linux carry this same counter**, each in feeds of
+its own, so `set_version.sh` clears those too: the Intel appcast and
+`downloads/macos-x86_64.json`, the Linux appcast and `downloads/linux.json`.
+Either can get ahead of arm64 when the arm64 job fails after the other one
+uploaded.
+
 **The same command bumps the Windows counter** (`tool/windows/bump_build.sh`
 → `windows/release.json`), by the same rule against the Windows appcast and
 `downloads/windows.json`. The two counters stay independent. They are bumped
 together only because a version change is a release on both platforms.
 `build_release.ps1 -BumpBuild` remains the route on Windows.
 
-`tool/publish_dist.sh` derives the path from `pubspec.yaml`
-(`version: 1.0.0+1` → `releases/macos/1.0.0/b1/AppStudio-1.0.0-arm64.zip`)
+`tool/publish_dist.sh` derives the path from `pubspec.yaml` and the
+architecture (`version: 1.0.0+1` →
+`releases/macos/1.0.0/b1/AppStudio-1.0.0-arm64.zip`, or `-x86_64.zip`)
 and uploads with `--if-generation-match=0`, so objects are immutable — a
 re-release means bumping the build number, never overwriting a URL someone
 already has. A `.sha256` sidecar goes up alongside it. A re-run for bytes
@@ -1201,12 +1266,15 @@ already published is recognised (via the sidecar) and skipped, so `make
 publish` is idempotent; the same path holding *different* bytes is a hard
 error.
 
-Four gates run before any upload, all verified to reject:
-- the build number must beat every `sparkle:version` in the live appcast,
+Five gates run before any upload, all verified to reject:
+- the build number must beat every `sparkle:version` in the live appcast of
+  that architecture,
 - the archive is **unpacked** and its `CFBundleShortVersionString` *and*
   `CFBundleVersion` must match pubspec (stops a stale archive being served
   under a new version number),
 - it must contain no `Contents/Resources/toolchain` (stale embed),
+- its executable must be built for the architecture it is published as, and
+  its feed key must be that architecture's appcast (see *Two macOS builds*),
 - it must have a stapled notarization ticket (`--allow-unnotarized` overrides
   for internal builds, and says so loudly).
 
@@ -1227,6 +1295,12 @@ appcast/macos/appcast.xml       MUTABLE — what installed copies poll (max-age=
 downloads/macos.json            MUTABLE — latest + preview links for the website (max-age=60)
 releases/macos/<v>/b<n>/*.zip   immutable
 ```
+
+Those are the Apple silicon paths. An Intel build polls
+`appcast/macos-x86_64/appcast.xml`, its pointer is
+`downloads/macos-x86_64.json`, and its zip sits in the same `releases/`
+folder. See *Two macOS builds, Apple silicon and Intel* under Release /
+distribute.
 
 - `SUFeedURL` / `SUPublicEDKey` come from `macos/Runner/Configs/Sparkle.xcconfig`,
   which **`Release.xcconfig` includes and `Debug.xcconfig` does not**. A debug

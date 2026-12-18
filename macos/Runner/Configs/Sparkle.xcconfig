@@ -28,6 +28,17 @@
 SPARKLE_SLASH = /
 SPARKLE_FEED_URL = https:$(SPARKLE_SLASH)$(SPARKLE_SLASH)asdl.serverpod.dev/appcast/macos/appcast.xml
 
+// The feed an Intel build reads instead. It is AppStudioIntelFeedURL in
+// Info.plist, and SparkleUpdater.swift picks it when compiled for x86_64.
+//
+// SPARKLE_FEED_URL above is the Apple silicon feed, and stays that. Every copy
+// installed so far is arm64 and polls it, and its items are arm64-only zips.
+// Sparkle can mark an item as needing Apple silicon but not as needing Intel,
+// so the two architectures cannot share one feed. See tool/lib/macos_arch.sh,
+// which must name the same two paths. tool/publish_dist.sh reads the feed
+// back out of each built Info.plist before it uploads.
+SPARKLE_FEED_URL_X86_64 = https:$(SPARKLE_SLASH)$(SPARKLE_SLASH)asdl.serverpod.dev/appcast/macos-x86_64/appcast.xml
+
 // The ed25519 public key. Its private half is in the release engineer's login
 // Keychain — see "Back up the signing key" in AGENTS.md. Changing this value
 // invalidates every update signed with the old key, and losing the private key

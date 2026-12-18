@@ -14,7 +14,9 @@
 # what every push that did not bump a version does. tool/release_plan.sh
 # decides, and stops the run when a build number is already taken.
 #
-# macOS is built, signed and notarized here, as `make build` does locally.
+# macOS is built, signed and notarized here, as `make build` does locally,
+# once for Apple silicon and once for Intel, each on a runner of that kind.
+# The two are separate builds with separate feeds (tool/lib/macos_arch.sh).
 # Windows is built here too, as tool/windows/build_release.ps1 does locally,
 # and signed with Azure Artifact Signing: the app's own binaries before they
 # are packaged, then the installer and its uninstaller as it is packaged.
@@ -36,8 +38,9 @@ on:
     inputs:
       test_macos_build:
         description: >-
-          Only build, sign and notarize macOS, and keep the zip as a run
-          artifact. Uploads nothing; for checking the signing setup.
+          Only build, sign and notarize macOS, for both architectures, and
+          keep the zips as run artifacts. Uploads nothing. It is for checking
+          the signing setup.
         type: boolean
         default: false
       test_windows_build:
@@ -82,11 +85,8 @@ jobs:
       actions: read
     outputs:
       sha: ${{ steps.ci.outputs.sha }}
-      macos: ${{ steps.plan.outputs.macos }}
-      macos_version: ${{ steps.plan.outputs.macos_version }}
-      macos_build: ${{ steps.plan.outputs.macos_build }}
-      macos_url: ${{ steps.plan.outputs.macos_url }}
-      macos_reason: ${{ steps.plan.outputs.macos_reason }}
+      # One entry per macOS architecture with something to do.
+      macos_matrix: ${{ steps.matrix.outputs.macos }}
       windows: ${{ steps.plan.outputs.windows }}
       windows_version: ${{ steps.plan.outputs.windows_version }}
       windows_build: ${{ steps.plan.outputs.windows_build }}
@@ -173,6 +173,8 @@ jobs:
             {
               echo "macos=skip"
               echo "macos_reason=CI did not pass on this commit"
+              echo "macos_x86_64=skip"
+              echo "macos_x86_64_reason=CI did not pass on this commit"
               echo "windows=skip"
               echo "windows_reason=CI did not pass on this commit"
               echo "linux=skip"
@@ -194,9 +196,13 @@ jobs:
               if [[ "$TEST_MACOS" == true ]]; then
                 echo "macos=test"
                 echo "macos_reason=test build: signed and notarized, not uploaded"
+                echo "macos_x86_64=test"
+                echo "macos_x86_64_reason=test build: signed and notarized, not uploaded"
               else
                 echo "macos=skip"
                 echo "macos_reason=test build of other platforms only"
+                echo "macos_x86_64=skip"
+                echo "macos_x86_64_reason=test build of other platforms only"
               fi
               if [[ "$TEST_WINDOWS" == true ]]; then
                 echo "windows=test"
@@ -210,10 +216,41 @@ jobs:
             } | tee -a "$GITHUB_OUTPUT"
           fi
 
+      # The `macos` job's matrix: one entry per architecture that has something
+      # to do, each with the runner that builds it. The Intel build needs an
+      # Intel runner. CEF ships per architecture and its podspec builds for
+      # the host alone, so there is no cross-build. macos-15-intel is the last
+      # x86_64 image GitHub hosts, and it goes away with macOS 15 in fall 2027.
+      - name: macOS builds
+        id: matrix
+        env:
+          VERSION: ${{ steps.plan.outputs.macos_version }}
+          BUILD: ${{ steps.plan.outputs.macos_build }}
+          ARM64: ${{ steps.plan.outputs.macos }}
+          ARM64_URL: ${{ steps.plan.outputs.macos_url }}
+          ARM64_REASON: ${{ steps.plan.outputs.macos_reason }}
+          X86_64: ${{ steps.plan.outputs.macos_x86_64 }}
+          X86_64_URL: ${{ steps.plan.outputs.macos_x86_64_url }}
+          X86_64_REASON: ${{ steps.plan.outputs.macos_x86_64_reason }}
+        run: |
+          matrix="$(jq -cn \
+            --arg version "$VERSION" --arg build "$BUILD" \
+            --arg a "$ARM64" --arg au "$ARM64_URL" --arg ar "$ARM64_REASON" \
+            --arg x "$X86_64" --arg xu "$X86_64_URL" --arg xr "$X86_64_REASON" '
+            [
+              {arch: "arm64", runner: "macos-latest", action: $a, url: $au, reason: $ar},
+              {arch: "x86_64", runner: "macos-15-intel", action: $x, url: $xu, reason: $xr}
+            ]
+            | map(select(.action == "upload" or .action == "test" or .action == "error"))
+            | map(. + {version: $version, build: $build})')"
+          echo "macos=$matrix" | tee -a "$GITHUB_OUTPUT"
+
       - name: Summary
         env:
           M: ${{ steps.plan.outputs.macos }}
           MR: ${{ steps.plan.outputs.macos_reason }}
+          X: ${{ steps.plan.outputs.macos_x86_64 }}
+          XR: ${{ steps.plan.outputs.macos_x86_64_reason }}
           W: ${{ steps.plan.outputs.windows }}
           WR: ${{ steps.plan.outputs.windows_reason }}
           L: ${{ steps.plan.outputs.linux }}
@@ -225,16 +262,25 @@ jobs:
             echo
             echo "| Platform | Action | Why |"
             echo "|---|---|---|"
-            echo "| macOS | $M | $MR |"
+            echo "| macOS (Apple silicon) | $M | $MR |"
+            echo "| macOS (Intel) | $X | $XR |"
             echo "| Windows | $W | $WR |"
             echo "| Linux | $L | $LR |"
           } >>"$GITHUB_STEP_SUMMARY"
 
+  # Once per macOS architecture the plan found something to do for. While it is
+  # skipped, GitHub shows the name below with its expression unfilled.
   macos:
-    name: macos (build, sign, notarize, upload)
+    name: macos ${{ matrix.arch }} (build, sign, notarize, upload)
     needs: plan
-    if: needs.plan.outputs.macos != 'skip'
-    runs-on: macos-latest
+    if: needs.plan.outputs.macos_matrix != '' && needs.plan.outputs.macos_matrix != '[]'
+    strategy:
+      # The two builds share nothing. One failing must not cancel the other
+      # halfway through its upload.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos_matrix) }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     environment: release-upload
     permissions:
@@ -242,23 +288,26 @@ jobs:
       id-token: write   # Workload Identity Federation into Google Cloud
     steps:
       - name: Stop on a build number that is taken
-        if: needs.plan.outputs.macos == 'error'
+        if: matrix.action == 'error'
         env:
-          REASON: ${{ needs.plan.outputs.macos_reason }}
+          ARCH: ${{ matrix.arch }}
+          REASON: ${{ matrix.reason }}
         run: |
-          echo "::error title=macOS not uploaded::$REASON. Run 'make set_version V=…' and commit pubspec.yaml and windows/release.json."
+          echo "::error title=macOS $ARCH not uploaded::$REASON. Run 'make set_version V=…' and commit pubspec.yaml and windows/release.json."
           exit 1
 
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
 
-      # tool/release_plan.sh named the arm64 object, and the archive is named
-      # after `uname -m`; a runner image on another arch would upload a
-      # different file than the one planned.
-      - name: Apple silicon runner
+      # CEF and the app are built for the machine they are built on, and the
+      # archive is named after `uname -m`. A runner image of the other
+      # architecture would build a different file than the one planned.
+      - name: The runner's architecture
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
-          [[ "$(uname -m)" == arm64 ]] || { echo "::error::runner is $(uname -m), not arm64"; exit 1; }
+          [[ "$(uname -m)" == "$ARCH" ]] || { echo "::error::runner is $(uname -m), not $ARCH"; exit 1; }
           sw_vers; xcodebuild -version
 
       - uses: subosito/flutter-action@v2
@@ -328,41 +377,47 @@ jobs:
           ./tool/distribute_macos.sh
 
       - name: Keep the test build
-        if: needs.plan.outputs.macos == 'test'
+        if: matrix.action == 'test'
         uses: actions/upload-artifact@v4
         with:
-          name: macos-test-build
+          name: macos-test-build-${{ matrix.arch }}
           path: dist/macos/*.zip
           retention-days: 7
 
       - name: Google Cloud
-        if: needs.plan.outputs.macos == 'upload'
+        if: matrix.action == 'upload'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_RELEASE_UPLOAD_SERVICE_ACCOUNT }}
 
-      - if: needs.plan.outputs.macos == 'upload'
+      - if: matrix.action == 'upload'
         uses: google-github-actions/setup-gcloud@v2
 
-      # Every gate runs again here: build number against the live appcast,
-      # archive contents against pubspec, no stale embed, a stapled ticket.
+      # Every gate runs again here: build number against this architecture's
+      # live appcast, archive contents against pubspec, the architecture and
+      # the feed the build updates from, no stale embed, a stapled ticket.
       - name: Upload (preview only, the appcast is untouched)
-        if: needs.plan.outputs.macos == 'upload'
-        run: ./tool/publish_dist.sh --bucket="$BUCKET"
+        if: matrix.action == 'upload'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ./tool/publish_dist.sh --bucket="$BUCKET" --arch="$ARCH"
 
       - name: Summary
-        if: needs.plan.outputs.macos == 'upload'
+        if: matrix.action == 'upload'
         env:
-          V: ${{ needs.plan.outputs.macos_version }}
-          B: ${{ needs.plan.outputs.macos_build }}
-          URL: ${{ needs.plan.outputs.macos_url }}
+          ARCH: ${{ matrix.arch }}
+          V: ${{ matrix.version }}
+          B: ${{ matrix.build }}
+          URL: ${{ matrix.url }}
         run: |
+          kind=Intel
+          [[ "$ARCH" == arm64 ]] && kind="Apple silicon"
           {
-            echo "### macOS $V (build $B) uploaded"
+            echo "### macOS $ARCH $V (build $B) uploaded"
             echo
             echo "Not in the appcast: no installed copy is offered it yet."
-            echo "Test it on a clean Mac: <$URL>"
+            echo "Test it on a clean $kind Mac: <$URL>"
             echo
             echo "Then run the **Promote** workflow to make it the live update."
           } >>"$GITHUB_STEP_SUMMARY"

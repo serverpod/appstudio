@@ -31,6 +31,12 @@
 # one (specs/linux_appimage.md, B4), checked against the Linux appcast and
 # downloads/linux.json.
 #
+# macOS is planned once per architecture (tool/lib/macos_arch.sh). The Intel
+# build has no counter of its own either. It carries pubspec's +N and is
+# checked against the Intel appcast and downloads/macos-x86_64.json. The
+# arm64 outputs are named macos, as they always were, and the Intel ones
+# macos_x86_64.
+#
 # promote, per platform:
 #   promote the uploaded build is newer than everything in the appcast
 #   skip    it is already in the appcast
@@ -44,6 +50,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/tool/lib/pubspec_version.sh"
 # shellcheck source=tool/lib/bucket_urls.sh
 source "$ROOT_DIR/tool/lib/bucket_urls.sh"
+# shellcheck source=tool/lib/macos_arch.sh
+source "$ROOT_DIR/tool/lib/macos_arch.sh"
 
 MODE="${1:-}"
 case "$MODE" in
@@ -58,9 +66,6 @@ PUBSPEC="${PUBSPEC:-$ROOT_DIR/pubspec.yaml}"
 LINUX_RELEASE_JSON="${LINUX_RELEASE_JSON:-$ROOT_DIR/linux/release.json}"
 ORIGIN="${ORIGIN_BASE_URL:-$(origin_base_url "$BUCKET")}"
 PUBLIC="$(public_base_url "$BUCKET")"
-# Release Macs are Apple silicon, and so is the runner that builds in CI
-# (release.yml checks). This script may run on Linux, so not `uname -m`.
-MACOS_ARCH="arm64"
 
 exists() { curl -fsI "$ORIGIN$1" >/dev/null 2>&1; }
 
@@ -119,9 +124,15 @@ plan() {
 }
 
 read -r VERSION MACOS_BUILD <<<"$(read_pubspec_version "$PUBSPEC")"
-plan macos "$VERSION" "$MACOS_BUILD" \
-  "releases/macos/$VERSION/b$MACOS_BUILD/AppStudio-$VERSION-$MACOS_ARCH.zip" \
-  appcast/macos/appcast.xml downloads/macos.json
+# Both architectures, whatever machine this runs on. It may be a Linux runner,
+# so the list is not `uname -m`.
+for arch in "${MACOS_ARCHS[@]}"; do
+  key=macos
+  [[ "$arch" == arm64 ]] || key="macos_$arch"
+  plan "$key" "$VERSION" "$MACOS_BUILD" \
+    "$(macos_object_path "$VERSION" "$MACOS_BUILD" "$arch")" \
+    "$(macos_appcast_path "$arch")" "$(macos_downloads_path "$arch")"
+done
 
 # windows/release.json: its own build counter, and the feed URL and public key
 # a release build compiles in.

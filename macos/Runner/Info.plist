@@ -34,6 +34,11 @@
 	     trying to replace itself with a release build. -->
 	<key>SUFeedURL</key>
 	<string>$(SPARKLE_FEED_URL)</string>
+	<!-- The feed an Intel build reads instead of SUFeedURL, which is the Apple
+	     silicon one. Not a Sparkle key. SparkleUpdater.swift hands it to Sparkle
+	     when compiled for x86_64. -->
+	<key>AppStudioIntelFeedURL</key>
+	<string>$(SPARKLE_FEED_URL_X86_64)</string>
 	<key>SUPublicEDKey</key>
 	<string>$(SPARKLE_PUBLIC_ED_KEY)</string>
 	<key>SUEnableAutomaticChecks</key>

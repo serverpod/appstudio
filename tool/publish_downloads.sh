@@ -10,6 +10,11 @@
 # appcast and the AppImage pubspec.yaml names (Linux shares pubspec's build
 # counter). tool/linux/publish_release.sh and promote_release.sh run it.
 #
+# macOS has one pointer per architecture, each built from that architecture's
+# own appcast and zip. --arch picks it, and defaults to this Mac's. arm64 is
+# downloads/macos.json and Intel is downloads/macos-x86_64.json, as
+# tool/lib/macos_arch.sh lays out.
+#
 # When nothing is waiting for promotion the two entries are identical. The file
 # is derived entirely from published state — the live appcast plus the object
 # for the build pubspec.yaml names — so it is safe to re-run at any time.
@@ -22,14 +27,19 @@
 #
 # Usage:
 #   tool/publish_downloads.sh [--dry-run] [--bucket=NAME] [--platform=macos|linux]
+#                             [--arch=arm64|x86_64]
 #                             [--impersonate-service-account=SA]
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tool/lib/pubspec_version.sh
 source "$ROOT_DIR/tool/lib/pubspec_version.sh"
+# shellcheck source=tool/lib/macos_arch.sh
+source "$ROOT_DIR/tool/lib/macos_arch.sh"
 BUCKET="${BUCKET:-serverpod-appstudio-toolchain}"
 PLATFORM=macos
+# Only macOS has more than one. Empty means this Mac's.
+ARCH=""
 DRY_RUN=0
 IMPERSONATE=""
 
@@ -38,6 +48,7 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --bucket=*) BUCKET="${arg#*=}" ;;
     --platform=*) PLATFORM="${arg#*=}" ;;
+    --arch=*) ARCH="${arg#*=}" ;;
     --impersonate-service-account=*) IMPERSONATE="${arg#*=}" ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
@@ -54,11 +65,17 @@ PUBLIC_BASE_URL="$(public_base_url "$BUCKET")"
 
 case "$PLATFORM" in
   macos)
-    APPCAST_PATH="appcast/macos/appcast.xml"
-    DOWNLOADS_PATH="downloads/macos.json"
+    ARCH="${ARCH:-$(uname -m)}"
+    check_macos_arch "$ARCH"
+    APPCAST_PATH="$(macos_appcast_path "$ARCH")"
+    DOWNLOADS_PATH="$(macos_downloads_path "$ARCH")"
     UPLOAD_HINT="Run 'make publish' first."
     ;;
   linux)
+    if [[ -n "$ARCH" ]]; then
+      echo "--arch is for macOS. Linux has one architecture." >&2
+      exit 1
+    fi
     APPCAST_PATH="appcast/linux/appcast.xml"
     DOWNLOADS_PATH="downloads/linux.json"
     UPLOAD_HINT="Run tool/linux/publish_release.sh first."
@@ -95,7 +112,7 @@ read -r APP_VERSION BUILD_NUMBER <<<"$(read_pubspec_version "$ROOT_DIR/pubspec.y
 if [[ "$PLATFORM" == linux ]]; then
   OBJECT_PATH="releases/linux/$APP_VERSION/b$BUILD_NUMBER/AppStudio-$APP_VERSION-x86_64.AppImage"
 else
-  OBJECT_PATH="releases/macos/$APP_VERSION/b$BUILD_NUMBER/AppStudio-$APP_VERSION-$(uname -m).zip"
+  OBJECT_PATH="$(macos_object_path "$APP_VERSION" "$BUILD_NUMBER" "$ARCH")"
 fi
 
 # ---------------------------------------------------------------------------
